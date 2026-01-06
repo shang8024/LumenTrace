@@ -7,6 +7,8 @@ add_executable(lumentrace
     src/camera.cpp
     src/object.cpp
     src/render.cpp
+    src/scene.cpp
+    src/utils.cpp
 )
 target_compile_features(lumentrace PRIVATE cxx_std_20)
 set_target_properties(lumentrace PROPERTIES CXX_EXTENSIONS OFF)
@@ -31,4 +33,21 @@ if(BUILD_TESTING)
             "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/sphere-smoke-$<CONFIG>.ppm"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_sphere.cmake"
     )
+
+    add_test(NAME render.ambient_scene
+        COMMAND "${CMAKE_COMMAND}"
+            "-Drenderer=$<TARGET_FILE:lumentrace>"
+            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/scene-smoke-$<CONFIG>.ppm"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_scene.cmake"
+    )
+
+    add_executable(lumentrace_geometry_test
+        tests/check_geometry.cpp
+        src/object.cpp
+        src/scene.cpp
+        src/utils.cpp
+    )
+    target_compile_features(lumentrace_geometry_test PRIVATE cxx_std_20)
+    target_include_directories(lumentrace_geometry_test PRIVATE src)
+    add_test(NAME geometry.affine_and_closest_hit COMMAND lumentrace_geometry_test)
 endif()

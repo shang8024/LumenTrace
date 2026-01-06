@@ -1,4 +1,3 @@
-#include "object.h"
 #include "render.h"
 
 #include <charconv>
@@ -10,9 +9,10 @@
 namespace {
 
 constexpr std::string_view usage =
-    "Usage: lumentrace size output_name\n"
+    "Usage: lumentrace size output_name [--scene sphere|ambient]\n"
     "           size = Image size (both along x and y)\n"
     "           output_name = Name of the output file, e.g. MyRender.ppm\n"
+    "           --scene = Built-in scene sphere (default) or ambient\n"
     "       lumentrace --help\n";
 
 constexpr int max_image_size = 4096;
@@ -26,10 +26,18 @@ int main(int argc, char* argv[])
         return EXIT_SUCCESS;
     }
 
-    if (argc != 3) {
+    if (argc != 3 && argc != 5) {
         std::cerr << "lumentrace: invalid arguments\n" << usage;
         return EXIT_FAILURE;
     }
+
+    const std::string_view scene_name = argc == 5 ? argv[4] : "sphere";
+    if ((argc == 5 && std::string_view{argv[3]} != "--scene") ||
+        (scene_name != "sphere" && scene_name != "ambient")) {
+        std::cerr << "lumentrace: expected --scene sphere or --scene ambient\n";
+        return EXIT_FAILURE;
+    }
+    const ScenePreset preset = scene_name == "ambient" ? ScenePreset::ambient : ScenePreset::sphere;
 
     const std::string_view size_arg{argv[1]};
     const char* const size_end = size_arg.data() + size_arg.size();
@@ -56,12 +64,11 @@ int main(int argc, char* argv[])
     constexpr Vec3 camera_position{0.0, 0.0, 0.0};
     constexpr Vec3 camera_forward{0.0, 0.0, 1.0};
     constexpr Vec3 camera_up{0.0, 1.0, 0.0};
-    constexpr double vertical_fov_degrees = 90.0;
+    const double vertical_fov_degrees = preset == ScenePreset::ambient ? 66.0 : 90.0;
     const Camera camera(camera_position, camera_forward, camera_up, vertical_fov_degrees);
 
-    // Place a unit sphere in front of the camera.
-    const Sphere sphere({0.0, 0.0, 3.0}, 1.0);
-    const auto pixels = render(size, camera, sphere);
+    const Scene scene = make_scene(preset);
+    const auto pixels = render(size, camera, scene);
 
     // Write the PPM header, followed by the pixels in row order.
     output << "P6\n" << size << ' ' << size << "\n255\n";

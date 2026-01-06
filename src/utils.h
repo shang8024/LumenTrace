@@ -46,3 +46,19 @@ inline Vec3 normalized(Vec3 v)
 {
     return v * (1.0 / std::sqrt(dot(v, v)));
 }
+
+class AffineTransform {
+public:
+    // Axes are the world-space images of the three local unit axes.
+    AffineTransform(Vec3 x_axis, Vec3 y_axis, Vec3 z_axis, Vec3 translation);
+
+    Ray to_local(const Ray& ray) const;
+
+private:
+    Vec3 inverse_linear(Vec3 value) const;
+
+    Vec3 translation_;
+    Vec3 inverse_x_;
+    Vec3 inverse_y_;
+    Vec3 inverse_z_;
+};
