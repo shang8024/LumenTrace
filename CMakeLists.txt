@@ -29,6 +29,9 @@ endfunction()
 # New code goes into a library that the tests link. The program below still
 # builds from the original sources until the library can replace them.
 add_library(lumentrace_core STATIC
+    src/geometry/quad.cpp
+    src/geometry/shape.cpp
+    src/geometry/sphere.cpp
     src/math/transform.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
@@ -57,6 +60,7 @@ if(LUMENTRACE_BUILD_TESTS)
     add_executable(lumentrace_tests
         tests/test_main.cpp
         tests/test_math.cpp
+        tests/test_shapes.cpp
     )
     target_link_libraries(lumentrace_tests PRIVATE lumentrace_core)
     lumentrace_set_defaults(lumentrace_tests)
