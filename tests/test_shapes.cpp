@@ -3,8 +3,10 @@
 #include "geometry/quad.h"
 #include "geometry/sphere.h"
 #include "math/transform.h"
+#include "scene/scene.h"
 
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 
 using namespace lt;
@@ -16,6 +18,27 @@ bool hits_at(const Shape& shape, const Ray& ray, double t_min, double t_max, dou
 {
     const std::optional<Hit> hit = shape.intersect(ray, t_min, t_max);
     return hit && std::abs(hit->t - expected_t) < 1e-12;
+}
+
+// A unit sphere at z = 3 in front of a square at z = 5, seen from the origin.
+Scene sphere_before_quad(bool sphere_first)
+{
+    Scene scene;
+    const auto add_sphere = [&] {
+        scene.add(std::make_unique<Sphere>(Vec3{0, 0, 3}, 1.0), Material{.color = {1, 0, 0}});
+    };
+    const auto add_quad = [&] {
+        scene.add(std::make_unique<Quad>(Transform::translate({0, 0, 5})));
+    };
+
+    if (sphere_first) {
+        add_sphere();
+        add_quad();
+    } else {
+        add_quad();
+        add_sphere();
+    }
+    return scene;
 }
 
 }  // namespace
@@ -143,4 +166,31 @@ TEST_CASE("quad: a sheared quad keeps the normal of its plane")
     REQUIRE(hit.has_value());
     CHECK(nearly_equal(hit->point, {0.25, 0.25, 0}, 1e-15));
     CHECK(nearly_equal(hit->normal, {0, 0, 1}, 1e-15));
+}
+
+TEST_CASE("scene: the nearest object wins in either order")
+{
+    for (const bool sphere_first : {true, false}) {
+        const Scene scene = sphere_before_quad(sphere_first);
+        const SceneObject& sphere = scene.objects[sphere_first ? 0 : 1];
+
+        const std::optional<SceneHit> hit = scene.closest_hit({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
+        REQUIRE(hit.has_value());
+        CHECK(hit->object == &sphere);
+        CHECK_NEAR(hit->hit.t, 2.0, 1e-12);
+        CHECK_NEAR(hit->object->material.color.r, 1.0, 0.0);
+    }
+}
+
+TEST_CASE("scene: hits outside the search range do not count")
+{
+    const Scene scene = sphere_before_quad(true);
+    const Ray ray{{0, 0, 0}, {0, 0, 1}};
+    CHECK(!scene.closest_hit(ray, 0.0, 1.5));
+
+    // Past both sides of the sphere, only the quad is left.
+    const std::optional<SceneHit> beyond = scene.closest_hit(ray, 4.5, 10.0);
+    REQUIRE(beyond.has_value());
+    CHECK(beyond->object == &scene.objects[1]);
+    CHECK_NEAR(beyond->hit.t, 5.0, 1e-12);
 }

@@ -33,6 +33,9 @@ add_library(lumentrace_core STATIC
     src/geometry/shape.cpp
     src/geometry/sphere.cpp
     src/math/transform.cpp
+    src/scene/camera.cpp
+    src/scene/presets.cpp
+    src/scene/scene.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
 lumentrace_set_defaults(lumentrace_core)
@@ -58,6 +61,7 @@ if(LUMENTRACE_BUILD_TESTS)
     enable_testing()
 
     add_executable(lumentrace_tests
+        tests/test_camera.cpp
         tests/test_main.cpp
         tests/test_math.cpp
         tests/test_shapes.cpp
