@@ -32,7 +32,11 @@ add_library(lumentrace_core STATIC
     src/geometry/quad.cpp
     src/geometry/shape.cpp
     src/geometry/sphere.cpp
+    src/io/ppm.cpp
     src/math/transform.cpp
+    src/render/image.cpp
+    src/render/integrator.cpp
+    src/render/renderer.cpp
     src/scene/camera.cpp
     src/scene/presets.cpp
     src/scene/scene.cpp
@@ -62,11 +66,17 @@ if(LUMENTRACE_BUILD_TESTS)
 
     add_executable(lumentrace_tests
         tests/test_camera.cpp
+        tests/test_image.cpp
         tests/test_main.cpp
         tests/test_math.cpp
+        tests/test_render.cpp
         tests/test_shapes.cpp
     )
     target_link_libraries(lumentrace_tests PRIVATE lumentrace_core)
+    target_compile_definitions(lumentrace_tests PRIVATE
+        LUMENTRACE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+        LUMENTRACE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-output"
+    )
     lumentrace_set_defaults(lumentrace_tests)
     add_test(NAME unit COMMAND lumentrace_tests)
 
