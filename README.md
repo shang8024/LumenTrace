@@ -1,28 +1,104 @@
 # LumenTrace
 
-LumenTrace is a C++20 renderer under development.
+LumenTrace is a CPU ray tracer written in C++20. It grows one feature at
+a time, and each feature comes with tests that check it against results
+worked out by hand.
+
+The project is under development. Today it renders spheres, ellipsoids
+and parallelograms placed by affine transforms. Surfaces are shaded by
+ambient light or coloured by their normals.
 
 ## Build
 
-Install CMake 3.25 or later and a C++20 toolchain. Use Visual Studio
-Build Tools with the C++ workload on Windows, or GCC and Make on Linux.
+Install CMake 3.20 or later and a C++20 compiler. The project is built
+and tested with Visual Studio 2022 (MSVC 19.39), MinGW-w64 GCC 14 and
+GCC 11 on Linux.
 
 ```sh
 cmake -S . -B build
-cmake --build build --config Debug
-ctest --test-dir build -C Debug --output-on-failure
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-The CLI is `build/Debug/lumentrace.exe` with Visual Studio and
-`build/lumentrace` with Make. Run it with `--help` for usage.
+With Visual Studio the program is `build/Release/lumentrace.exe`. With
+Ninja or Make, add `-DCMAKE_BUILD_TYPE=Release` to the first command.
+The program is then `build/lumentrace`.
 
-## Render the built-in scenes
+Add `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` to the first command to stop
+the build on any compiler warning.
 
-From the repository root on Windows, run the two scenes as follows.
+## Render
 
-    .\build\Debug\lumentrace.exe 256 build\sphere.ppm
-    .\build\Debug\lumentrace.exe 480 build\ambient-scene.ppm --scene ambient
+```sh
+lumentrace --scene shapes --output shapes.ppm
+lumentrace --scene sphere --size 256 --output sphere.ppm
+lumentrace --scene shapes --integrator normals --width 640 --height 360 --output normals.ppm
+```
 
-The default scene renders a white sphere on black. The ambient scene
-renders two spheres and a square floor with ambient light. With Make or
-Ninja, run the same arguments through the executable at `build/lumentrace`.
+| Option | Meaning |
+| --- | --- |
+| `--scene NAME` | Built-in scene to render: `sphere` or `shapes` |
+| `--output FILE` | Image file to write. PPM is the only format so far |
+| `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
+| `--size N` | Sets the width and the height together |
+| `--integrator NAME` | Lighting method: `ambient` (default) or `normals` |
+| `--help` | Shows the options |
+
+`sphere` is one white sphere on black. `shapes` is a tilted ellipsoid
+and a sphere above a square floor. The `normals` integrator shows the
+direction each surface faces as a colour, which makes mistakes in the
+geometry easy to see.
+
+The exit status is 0 on success, 1 if rendering or writing fails and 2
+if the command line is wrong. The output file is written only after
+rendering succeeds.
+
+## Tests
+
+`ctest` runs the unit tests and then runs the program itself.
+
+- Ray and shape tests compare hit distances, hit points and normals with
+  values worked out by hand. They cover rays that start inside a shape,
+  rays along an edge, and shapes that are stretched, sheared or mirrored.
+- Normals on a sheared ellipsoid are compared with the gradient of the
+  ellipsoid's equation, which the tests work out on their own.
+- Camera tests check the position, the view direction, the up direction,
+  the field of view and the aspect ratio one at a time.
+- Render tests count the pixels a sphere covers and compare the count
+  with the size geometry predicts.
+- Two reference images in `tests/golden` must match byte for byte. They
+  match on all three compilers listed above.
+
+The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+## Source layout
+
+| Folder | Contents |
+| --- | --- |
+| `src/math` | Vectors, colours, rays and affine transforms |
+| `src/geometry` | The `Shape` interface and the shapes: sphere and quad |
+| `src/scene` | Camera, materials, the scene and the built-in scenes |
+| `src/render` | The image buffer, the integrators and the render loop |
+| `src/io` | Image files |
+| `src/app` | The command line |
+| `tests` | Unit tests, a small test harness and the reference images |
+
+Everything except `main` is in the library `lumentrace_core`, so the
+tests link the same code the program runs. A folder uses only the
+folders above it in the table.
+
+## Conventions
+
+- The world is right-handed. A camera that looks along -z with +y up has
+  +x on its right.
+- A world-space ray has a direction of length 1, so `t` is a distance.
+- Each shape is defined in its own object space: a sphere of radius 1 at
+  the origin, or a square from -1 to 1 in the plane z = 0. A `Transform`
+  places it in the world. A ray is moved into object space to be tested,
+  and keeps the same `t` there.
+- A normal is moved to world space with the inverse transpose of the
+  transform. It always points out of the surface. `Hit::front_face` says
+  which side the ray came from.
+- An image holds linear colour as floating point, with row 0 at the top.
+  A value is clamped to the range 0 to 1 and rounded only when a file is
+  written.

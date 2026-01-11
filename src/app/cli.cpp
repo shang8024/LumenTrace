@@ -1,0 +1,180 @@
+#include "app/cli.h"
+
+#include "io/ppm.h"
+#include "render/integrator.h"
+#include "render/renderer.h"
+#include "scene/presets.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstddef>
+#include <memory>
+#include <ostream>
+#include <system_error>
+
+namespace lt {
+namespace {
+
+constexpr int max_image_side = 4096;
+
+// Not called quoted: a call with a std::string would find std::quoted instead.
+std::string in_quotes(std::string_view text)
+{
+    return "'" + std::string{text} + "'";
+}
+
+std::string joined(std::span<const std::string_view> names)
+{
+    std::string list;
+    for (const std::string_view name : names) {
+        if (!list.empty()) {
+            list += ", ";
+        }
+        list += name;
+    }
+    return list;
+}
+
+bool contains(std::span<const std::string_view> names, std::string_view name)
+{
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+int parse_side(std::string_view option, std::string_view text)
+{
+    int value = 0;
+    const char* const end = text.data() + text.size();
+    const auto [parsed_end, error] = std::from_chars(text.data(), end, value);
+    if (error != std::errc{} || parsed_end != end || value < 1 || value > max_image_side) {
+        throw UsageError(std::string{option} + " must be an integer from 1 to " +
+                         std::to_string(max_image_side));
+    }
+    return value;
+}
+
+std::string lowercase_extension(const std::filesystem::path& path)
+{
+    std::string extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return extension;
+}
+
+}  // namespace
+
+std::string usage()
+{
+    return "Usage: lumentrace --scene NAME --output FILE [options]\n"
+           "\n"
+           "  --scene NAME        Built-in scene to render: " + joined(scene_names()) + "\n"
+           "  --output FILE       Image file to write (.ppm)\n"
+           "  --width N           Image width in pixels (default 512)\n"
+           "  --height N          Image height in pixels (default 512)\n"
+           "  --size N            Set the width and the height to N\n"
+           "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
+           " (default ambient)\n"
+           "  --help              Show this message\n";
+}
+
+Options parse_options(std::span<const std::string_view> arguments)
+{
+    Options options;
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        const std::string_view option = arguments[i];
+        if (option == "--help" || option == "-h") {
+            options.help = true;
+            return options;
+        }
+
+        const bool known = option == "--scene" || option == "--output" || option == "--width" ||
+                           option == "--height" || option == "--size" || option == "--integrator";
+        if (!known) {
+            const char* const problem =
+                option.starts_with('-') ? "unknown option " : "unexpected argument ";
+            throw UsageError(problem + in_quotes(option));
+        }
+        if (i + 1 == arguments.size()) {
+            throw UsageError("missing value for " + std::string{option});
+        }
+        const std::string_view value = arguments[++i];
+
+        if (option == "--scene") {
+            options.scene = value;
+        } else if (option == "--output") {
+            options.output = std::filesystem::path{std::string{value}};
+        } else if (option == "--integrator") {
+            options.integrator = value;
+        } else if (option == "--width") {
+            options.width = parse_side(option, value);
+        } else if (option == "--height") {
+            options.height = parse_side(option, value);
+        } else {
+            options.width = options.height = parse_side(option, value);
+        }
+    }
+
+    if (options.scene.empty()) {
+        throw UsageError("--scene is required");
+    }
+    if (!contains(scene_names(), options.scene)) {
+        throw UsageError("unknown scene " + in_quotes(options.scene) + "; choose one of: " +
+                         joined(scene_names()));
+    }
+    if (!contains(integrator_names(), options.integrator)) {
+        throw UsageError("unknown integrator " + in_quotes(options.integrator) +
+                         "; choose one of: " + joined(integrator_names()));
+    }
+    if (options.output.empty()) {
+        throw UsageError("--output is required");
+    }
+    if (lowercase_extension(options.output) != ".ppm") {
+        throw UsageError("unsupported output format " +
+                         in_quotes(options.output.extension().string()) +
+                         "; the output file must end in .ppm");
+    }
+
+    return options;
+}
+
+int run(std::span<const std::string_view> arguments, std::ostream& out, std::ostream& err)
+{
+    try {
+        const Options options = parse_options(arguments);
+        if (options.help) {
+            out << usage();
+            return 0;
+        }
+
+        // Find out before rendering that the result has nowhere to go.
+        const std::filesystem::path folder = options.output.parent_path();
+        std::error_code ignored;
+        if (!folder.empty() && !std::filesystem::is_directory(folder, ignored)) {
+            throw std::runtime_error("output folder does not exist: " + folder.string());
+        }
+
+        const Scene scene = make_scene(options.scene);
+        const std::unique_ptr<Integrator> integrator = make_integrator(options.integrator);
+        err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "
+            << options.height << " to " << options.output.string() << '\n';
+
+        const Image image =
+            render(scene, *integrator, {.width = options.width, .height = options.height});
+        if (const std::size_t bad_pixels = count_non_finite(image); bad_pixels != 0) {
+            err << "lumentrace: warning: " << bad_pixels
+                << " pixels have no finite value and are written as black\n";
+        }
+
+        write_ppm(options.output, image);
+        return 0;
+    } catch (const UsageError& error) {
+        err << "lumentrace: " << error.what() << "\nRun 'lumentrace --help' for usage.\n";
+        return 2;
+    } catch (const std::exception& error) {
+        err << "lumentrace: " << error.what() << '\n';
+        return 1;
+    }
+}
+
+}  // namespace lt

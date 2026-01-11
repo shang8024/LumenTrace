@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.20)
 
 project(LumenTrace VERSION 0.1.0 LANGUAGES CXX)
 
@@ -26,9 +26,10 @@ function(lumentrace_set_defaults target)
     endif()
 endfunction()
 
-# New code goes into a library that the tests link. The program below still
-# builds from the original sources until the library can replace them.
+# Everything except main() lives in a library, so the tests link the same
+# code the program runs.
 add_library(lumentrace_core STATIC
+    src/app/cli.cpp
     src/geometry/quad.cpp
     src/geometry/shape.cpp
     src/geometry/sphere.cpp
@@ -44,28 +45,16 @@ add_library(lumentrace_core STATIC
 target_include_directories(lumentrace_core PUBLIC src)
 lumentrace_set_defaults(lumentrace_core)
 
-add_executable(lumentrace
-    src/main.cpp
-    src/camera.cpp
-    src/object.cpp
-    src/render.cpp
-    src/scene.cpp
-    src/utils.cpp
-)
-target_compile_features(lumentrace PRIVATE cxx_std_20)
-set_target_properties(lumentrace PROPERTIES CXX_EXTENSIONS OFF)
-
-if(MSVC)
-    target_compile_options(lumentrace PRIVATE /W4)
-else()
-    target_compile_options(lumentrace PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+add_executable(lumentrace src/app/main.cpp)
+target_link_libraries(lumentrace PRIVATE lumentrace_core)
+lumentrace_set_defaults(lumentrace)
 
 if(LUMENTRACE_BUILD_TESTS)
     enable_testing()
 
     add_executable(lumentrace_tests
         tests/test_camera.cpp
+        tests/test_cli.cpp
         tests/test_image.cpp
         tests/test_main.cpp
         tests/test_math.cpp
@@ -80,33 +69,18 @@ if(LUMENTRACE_BUILD_TESTS)
     lumentrace_set_defaults(lumentrace_tests)
     add_test(NAME unit COMMAND lumentrace_tests)
 
+    # Run the real executable once per behaviour that main() owns.
     add_test(NAME cli.help COMMAND lumentrace --help)
     set_tests_properties(cli.help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: lumentrace")
 
     add_test(NAME cli.unknown_option COMMAND lumentrace --unknown)
     set_tests_properties(cli.unknown_option PROPERTIES WILL_FAIL TRUE)
 
-    add_test(NAME render.sphere
+    add_test(NAME cli.render
         COMMAND "${CMAKE_COMMAND}"
             "-Drenderer=$<TARGET_FILE:lumentrace>"
-            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/sphere-smoke-$<CONFIG>.ppm"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_sphere.cmake"
+            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-render-$<CONFIG>.ppm"
+            "-Dgolden=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/shapes-64.ppm"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_render.cmake"
     )
-
-    add_test(NAME render.ambient_scene
-        COMMAND "${CMAKE_COMMAND}"
-            "-Drenderer=$<TARGET_FILE:lumentrace>"
-            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/scene-smoke-$<CONFIG>.ppm"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_scene.cmake"
-    )
-
-    add_executable(lumentrace_geometry_test
-        tests/check_geometry.cpp
-        src/object.cpp
-        src/scene.cpp
-        src/utils.cpp
-    )
-    target_compile_features(lumentrace_geometry_test PRIVATE cxx_std_20)
-    target_include_directories(lumentrace_geometry_test PRIVATE src)
-    add_test(NAME geometry.affine_and_closest_hit COMMAND lumentrace_geometry_test)
 endif()
