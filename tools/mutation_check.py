@@ -1,0 +1,370 @@
+"""Check that the tests notice small bugs put into the code one at a time.
+
+Each entry of MUTATIONS replaces one piece of source text with a wrong one.
+The script copies the sources, applies one replacement, builds and runs
+ctest. A mutation is "killed" when a test fails. One that survives marks a
+gap in the tests.
+
+    python tools/mutation_check.py
+    python tools/mutation_check.py --only camera
+    python tools/mutation_check.py -- -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+Arguments after "--" go to the CMake configure step. Add mutations for new
+code to MUTATIONS when the code is written.
+"""
+
+import argparse
+import pathlib
+import shutil
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+
+CAMERA = 'src/scene/camera.cpp'
+RENDERER = 'src/render/renderer.cpp'
+INTEGRATOR = 'src/render/integrator.cpp'
+SHAPE = 'src/geometry/shape.cpp'
+SPHERE = 'src/geometry/sphere.cpp'
+QUAD = 'src/geometry/quad.cpp'
+TRANSFORM = 'src/math/transform.cpp'
+SCENE = 'src/scene/scene.cpp'
+IMAGE = 'src/render/image.cpp'
+PPM = 'src/io/ppm.cpp'
+CLI = 'src/app/cli.cpp'
+PRESETS = 'src/scene/presets.cpp'
+VEC3 = 'src/math/vec3.h'
+COLOR = 'src/math/color.h'
+
+AMBIENT = 'material.color * material.ambient * scene.ambient_light'
+NORMAL_COLOR = '{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)}'
+WORLD_NORMAL = 'normalized(object_to_world_.normal_to_world(local_hit->normal))'
+ROOTS = '{(-half_b - root) / a, (-half_b + root) / a}'
+QUAD_BOUNDS = 'std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0'
+QUAD_RANGE = 'if (!(t > t_min && t < t_max)) {'
+LOCAL_DIRECTION = 'multiply(inverse_, ray.direction)}'
+CLAMP = 'std::clamp(value, 0.0, 1.0)'
+EXTENSION = 'if (lowercase_extension(options.output) != ".ppm") {'
+
+MUTATIONS = [
+    ('camera: position ignored', CAMERA, ': position_(position)', ': position_(Vec3{})'),
+    ('camera: forward ignored', CAMERA, 'forward_ = normalized(forward);',
+     'forward_ = Vec3{0.0, 0.0, -1.0};'),
+    ('camera: up ignored', CAMERA, 'const Vec3 right = normalized(cross(forward_, up));',
+     'const Vec3 right = normalized(cross(forward_, Vec3{0.0, 1.0, 0.0}));'),
+    ('camera: field of view ignored', CAMERA, 'vertical_fov_degrees * std::numbers::pi / 360.0',
+     '90.0 * std::numbers::pi / 360.0'),
+    ('camera: field of view used as the half angle', CAMERA, 'std::numbers::pi / 360.0',
+     'std::numbers::pi / 180.0'),
+    ('camera: aspect ratio ignored', CAMERA, 'image_right_ * (x * aspect)', 'image_right_ * x'),
+    ('camera: image upside down', CAMERA, 'image_up_ = cross(right, forward_) * half_height;',
+     'image_up_ = cross(forward_, right) * half_height;'),
+    ('camera: image mirrored', CAMERA, 'normalized(cross(forward_, up))',
+     'normalized(cross(up, forward_))'),
+    ('camera: ray direction not unit length', CAMERA,
+     'normalized(forward_ + image_right_ * (x * aspect) + image_up_ * y)',
+     '(forward_ + image_right_ * (x * aspect) + image_up_ * y)'),
+    ('camera: parallel forward and up accepted', CAMERA,
+     '!(length(side) > 1e-9 * length(forward) * length(up))',
+     '!(length(forward) > 0.0 && length(up) > 0.0)'),
+    ('camera: field of view not validated', CAMERA,
+     '!(vertical_fov_degrees > 0.0 && vertical_fov_degrees < 180.0)', 'false'),
+
+    ('renderer: pixel centre offset dropped in y', RENDERER, '(y + 0.5) * pixel_height',
+     'y * pixel_height'),
+    ('renderer: pixel centre offset dropped in x', RENDERER, '(x + 0.5) * pixel_width',
+     'x * pixel_width'),
+    ('renderer: rows upside down', RENDERER, '1.0 - (y + 0.5) * pixel_height',
+     '-1.0 + (y + 0.5) * pixel_height'),
+    ('renderer: columns mirrored', RENDERER, '-1.0 + (x + 0.5) * pixel_width',
+     '1.0 - (x + 0.5) * pixel_width'),
+    ('renderer: aspect ratio inverted', RENDERER,
+     'static_cast<double>(settings.width) / settings.height',
+     'static_cast<double>(settings.height) / settings.width'),
+
+    ('ambient: material.ambient ignored', INTEGRATOR, AMBIENT,
+     'material.color * scene.ambient_light'),
+    ('ambient: scene ambient light ignored', INTEGRATOR, AMBIENT,
+     'material.color * material.ambient'),
+    ('ambient: material colour ignored', INTEGRATOR, AMBIENT,
+     'Color{1.0, 1.0, 1.0} * material.ambient * scene.ambient_light'),
+    ('ambient: background ignored', INTEGRATOR,
+     '''        return scene.background;
+    }
+
+    const Material& material''',
+     '''        return Color{};
+    }
+
+    const Material& material'''),
+    ('ambient: surfaces behind the ray are seen', INTEGRATOR,
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
+    ('normals: x and y swapped', INTEGRATOR, NORMAL_COLOR,
+     '{0.5 * (normal.y + 1.0), 0.5 * (normal.x + 1.0), 0.5 * (normal.z + 1.0)}'),
+    ('normals: not remapped to [0, 1]', INTEGRATOR, NORMAL_COLOR,
+     '{normal.x, normal.y, normal.z}'),
+
+    ('shape: normal moved like a direction', SHAPE, WORLD_NORMAL,
+     'normalized(object_to_world_.point_to_world(local_hit->normal) - '
+     'object_to_world_.point_to_world({}))'),
+    ('shape: normal left unnormalised', SHAPE, WORLD_NORMAL,
+     'object_to_world_.normal_to_world(local_hit->normal)'),
+    ('shape: front_face inverted', SHAPE, 'dot(ray.direction, normal) < 0.0',
+     'dot(ray.direction, normal) > 0.0'),
+    ('shape: hit point left in object space', SHAPE, '.point = ray.at(local_hit->t),',
+     '.point = local_ray.at(local_hit->t),'),
+
+    ('sphere: far root tried first', SPHERE, ROOTS,
+     '{(-half_b + root) / a, (-half_b - root) / a}'),
+    ('sphere: only the near root', SPHERE, ROOTS, '{(-half_b - root) / a}'),
+    ('sphere: range includes its ends', SPHERE, 't > t_min && t < t_max',
+     't >= t_min && t <= t_max'),
+    ('sphere: normal points inward', SPHERE, '.normal = ray.at(t)}', '.normal = -ray.at(t)}'),
+    ('sphere: negative radius accepted', SPHERE, 'if (!(radius > 0.0)) {',
+     'if (radius == 0.0) {'),
+    ('sphere: direction length ignored', SPHERE, 'half_b * half_b - a * c',
+     'half_b * half_b - c'),
+    ('sphere: centre ignored', SPHERE,
+     'return Transform::translate(center) * Transform::scale(radius);',
+     'return Transform::scale(radius);'),
+
+    ('quad: edges excluded', QUAD, QUAD_BOUNDS,
+     'std::abs(point.x) >= 1.0 || std::abs(point.y) >= 1.0'),
+    ('quad: unbounded in y', QUAD, QUAD_BOUNDS, 'std::abs(point.x) > 1.0'),
+    ('quad: unbounded in x', QUAD, QUAD_BOUNDS, 'std::abs(point.y) > 1.0'),
+    ('quad: normal flipped', QUAD, '.normal = {0.0, 0.0, 1.0}}', '.normal = {0.0, 0.0, -1.0}}'),
+    ('quad: far limit ignored', QUAD, QUAD_RANGE, 'if (!(t > t_min)) {'),
+    ('quad: near limit ignored', QUAD, QUAD_RANGE, 'if (!(t < t_max)) {'),
+
+    ('transform: normals use the inverse without the transpose', TRANSFORM,
+     'return inverse_[0] * normal.x + inverse_[1] * normal.y + inverse_[2] * normal.z;',
+     'return multiply(inverse_, normal);'),
+    ('transform: composition order swapped', TRANSFORM, 'multiply(outer.linear_, inner.linear_)',
+     'multiply(inner.linear_, outer.linear_)'),
+    ('transform: composition leaves the inner translation alone', TRANSFORM,
+     'multiply(outer.linear_, inner.translation_) + outer.translation_',
+     'inner.translation_ + outer.translation_'),
+    ('transform: rotate_x turns the other way', TRANSFORM, 'Vec3{0.0, c, -s}, Vec3{0.0, s, c}',
+     'Vec3{0.0, c, s}, Vec3{0.0, -s, c}'),
+    ('transform: rotate_y turns the other way', TRANSFORM,
+     'Vec3{c, 0.0, s}, Vec3{0.0, 1.0, 0.0}, Vec3{-s, 0.0, c}',
+     'Vec3{c, 0.0, -s}, Vec3{0.0, 1.0, 0.0}, Vec3{s, 0.0, c}'),
+    ('transform: rotate_z turns the other way', TRANSFORM, 'Vec3{c, -s, 0.0}, Vec3{s, c, 0.0}',
+     'Vec3{c, s, 0.0}, Vec3{-s, c, 0.0}'),
+    ('transform: degrees used as radians', TRANSFORM,
+     'return degrees * std::numbers::pi / 180.0;', 'return degrees;'),
+    ('transform: singularity limit is absolute', TRANSFORM, '1e-12 * box_volume',
+     '1e-12 + 0.0 * box_volume'),
+    ('transform: only an exactly zero determinant rejected', TRANSFORM,
+     '!(std::abs(determinant) > 1e-12 * box_volume)', 'determinant == 0.0 * box_volume'),
+    ('transform: non-finite translation accepted', TRANSFORM, '!is_finite(translation) || ', ''),
+    ('transform: ray direction is translated', TRANSFORM, LOCAL_DIRECTION,
+     'point_to_local(ray.direction)}'),
+    ('transform: ray direction renormalised in object space', TRANSFORM, LOCAL_DIRECTION,
+     'normalized(multiply(inverse_, ray.direction))}'),
+    ('transform: point_to_local forgets the translation', TRANSFORM,
+     'multiply(inverse_, point - translation_)', 'multiply(inverse_, point)'),
+    ('transform: point_to_world forgets the translation', TRANSFORM,
+     'return multiply(linear_, point) + translation_;', 'return multiply(linear_, point);'),
+    ('transform: from_axes uses the axes as rows', TRANSFORM,
+     'return Transform(transposed({x_axis, y_axis, z_axis}), translation);',
+     'return Transform(Matrix{x_axis, y_axis, z_axis}, translation);'),
+
+    ('scene: last hit wins instead of the nearest', SCENE, 't_max = hit->t;', ';'),
+    ('scene: near limit ignored', SCENE, 'object.shape->intersect(ray, t_min, t_max)',
+     'object.shape->intersect(ray, 0.0, t_max)'),
+    ('scene: first hit wins', SCENE,
+     '''            t_max = hit->t;
+        }''',
+     '''            t_max = hit->t;
+            break;
+        }'''),
+
+    ('image: bytes truncated instead of rounded', IMAGE,
+     'std::lround(255.0 * std::clamp(value, 0.0, 1.0))',
+     '(255.0 * std::clamp(value, 0.0, 1.0))'),
+    ('image: negative values not clamped', IMAGE, CLAMP, 'std::min(value, 1.0)'),
+    ('image: values above 1 not clamped', IMAGE, CLAMP, 'std::max(value, 0.0)'),
+    ('image: infinite values not zeroed', IMAGE, 'if (!std::isfinite(value)) {',
+     'if (std::isnan(value)) {'),
+    ('image: zero size accepted', IMAGE, 'if (width < 1 || height < 1) {',
+     'if (width < 0 || height < 0) {'),
+    ('image: non-finite pixels not counted', IMAGE, 'if (!is_finite(image.at(x, y))) {',
+     'if (false) {'),
+
+    ('ppm: height written before width', PPM, "image.width() << ' ' << image.height()",
+     "image.height() << ' ' << image.width()"),
+    ('ppm: 16-bit files accepted', PPM, 'if (max_value != 255) {', 'if (false) {'),
+    ('ppm: short pixel data accepted', PPM, 'if (pixels.size() < pixel_count * 3) {',
+     'if (false) {'),
+    ('ppm: comments not skipped', PPM, "if (data_[position_] == '#') {", 'if (false) {'),
+    ('ppm: bytes read as signed', PPM, 'static_cast<unsigned char>(pixels[offset + index]) / 255.0',
+     'pixels[offset + index] / 255.0'),
+    ('ppm: magic number not checked', PPM, 'if (header.next_field() != "P6") {',
+     'if (header.next_field().empty()) {'),
+
+    ('cli: --size sets the width only', CLI,
+     'options.width = options.height = parse_side(option, value);',
+     'options.width = parse_side(option, value);'),
+    ('cli: --width sets the height', CLI,
+     '''        } else if (option == "--width") {
+            options.width = parse_side(option, value);''',
+     '''        } else if (option == "--width") {
+            options.height = parse_side(option, value);'''),
+    ('cli: file extension check is case-sensitive', CLI, EXTENSION,
+     'if (options.output.extension() != ".ppm") {'),
+    ('cli: file extension not checked', CLI, EXTENSION, 'if (false) {'),
+    ('cli: usage errors exit with status 0', CLI,
+     '''for usage.\\n";
+        return 2;''',
+     '''for usage.\\n";
+        return 0;'''),
+    ('cli: runtime failures exit with status 0', CLI,
+     '''error.what() << '\\n';
+        return 1;''',
+     '''error.what() << '\\n';
+        return 0;'''),
+    ('cli: side of 4096 rejected', CLI, 'value > max_image_side', 'value >= max_image_side'),
+    ('cli: side of 0 accepted', CLI, 'value < 1', 'value < 0'),
+    ('cli: trailing characters in a number accepted', CLI,
+     'error != std::errc{} || parsed_end != end || value < 1',
+     'error != std::errc{} || value < 1'),
+    ('cli: missing folder not checked before rendering', CLI,
+     'if (!folder.empty() && !std::filesystem::is_directory(folder, ignored)) {',
+     'if (false) {'),
+    ('cli: --help needs the other options', CLI,
+     '''            options.help = true;
+            return options;''',
+     '''            options.help = true;
+            continue;'''),
+    ('cli: --integrator ignored', CLI, 'options.integrator = value;',
+     'static_cast<void>(value);'),
+    ('cli: height option not passed to the renderer', CLI,
+     '{.width = options.width, .height = options.height}',
+     '{.width = options.width, .height = options.width}'),
+    ('cli: unknown scene not rejected while parsing', CLI,
+     'if (!contains(scene_names(), options.scene)) {', 'if (false) {'),
+    ('cli: help printed to the error stream', CLI, 'out << usage();', 'err << usage();'),
+
+    ('presets: shapes field of view 66 -> 65', PRESETS, '{0.0, 1.0, 0.0}, 66.0);',
+     '{0.0, 1.0, 0.0}, 65.0);'),
+    ('presets: ellipsoid colour changed by 0.02', PRESETS, '{0.30, 0.78, 0.82}',
+     '{0.30, 0.78, 0.80}'),
+    ('presets: sphere scene radius 1 -> 1.02', PRESETS, 'Vec3{0.0, 0.0, -3.0}, 1.0)',
+     'Vec3{0.0, 0.0, -3.0}, 1.02)'),
+    ('presets: ambient light changed by 0.01', PRESETS, '{0.75, 0.9, 1.0}', '{0.75, 0.9, 0.99}'),
+    ('presets: floor moved by 0.05', PRESETS, '{0.0, -1.1, -5.5}', '{0.0, -1.15, -5.5}'),
+
+    ('vec3: cross product left-handed', VEC3,
+     '''        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,''',
+     '''        a.z * b.y - a.y * b.z,
+        a.x * b.z - a.z * b.x,
+        a.y * b.x - a.x * b.y,'''),
+    ('vec3: dot product drops z', VEC3, 'return a.x * b.x + a.y * b.y + a.z * b.z;',
+     'return a.x * b.x + a.y * b.y;'),
+    ('vec3: normalized returns its argument', VEC3, 'return v * (1.0 / v_length);',
+     'return v_length > 0.0 ? v : v;'),
+
+    ('color: product mixes channels', COLOR, 'return {a.r * b.r, a.g * b.g, a.b * b.b};',
+     'return {a.r * b.r, a.g * b.b, a.b * b.g};'),
+    ('color: sum drops blue', COLOR, 'return {a.r + b.r, a.g + b.g, a.b + b.b};',
+     'return {a.r + b.r, a.g + b.g, a.b};'),
+    ('color: += replaces instead of adding', COLOR, 'a = a + b;', 'a = b;'),
+    ('color: scaling skips green', COLOR,
+     'return {color.r * scale, color.g * scale, color.b * scale};',
+     'return {color.r * scale, color.g, color.b * scale};'),
+]
+
+
+def run(command, timeout=1800):
+    """Run a command quietly. Returns None when it takes too long."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, errors='replace',
+                              timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def failed(result):
+    return result is None or result.returncode != 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--work', type=pathlib.Path, default=REPO / 'build' / 'mutation',
+                        help='scratch folder; it is deleted first (default build/mutation)')
+    parser.add_argument('--cmake', default='cmake', help='the cmake program')
+    parser.add_argument('--ctest', default='ctest', help='the ctest program')
+    parser.add_argument('--config', default='Release',
+                        help='configuration for generators that have several (default Release)')
+    parser.add_argument('--only', default='', help='run only mutations whose name contains this')
+    parser.add_argument('configure_args', nargs='*', help='extra arguments for cmake, after --')
+    args = parser.parse_args()
+
+    tree = args.work / 'tree'
+    build = args.work / 'build'
+    if args.work.exists():
+        shutil.rmtree(args.work)
+    tree.mkdir(parents=True)
+    for name in ('src', 'tests'):
+        shutil.copytree(REPO / name, tree / name)
+    shutil.copy(REPO / 'CMakeLists.txt', tree)
+
+    build_command = [args.cmake, '--build', str(build), '--config', args.config]
+    test_command = [args.ctest, '--test-dir', str(build), '-C', args.config]
+
+    steps = [
+        [args.cmake, '-S', str(tree), '-B', str(build)] + args.configure_args,
+        build_command,
+        test_command,
+    ]
+    for step in steps:
+        result = run(step)
+        if failed(result):
+            print('The unchanged code does not build and pass its tests:')
+            print(' '.join(step))
+            if result is not None:
+                print((result.stdout + result.stderr)[-3000:])
+            return 1
+    print('unchanged code passes', flush=True)
+
+    counts = {}
+    for label, file, old, new in MUTATIONS:
+        if args.only not in label:
+            continue
+
+        path = tree / file
+        original = path.read_text(encoding='utf-8')
+        if original.count(old) != 1:
+            # The source changed. Update the mutation to match it.
+            status = 'STALE'
+        else:
+            path.write_text(original.replace(old, new), encoding='utf-8', newline='\n')
+            built = run(build_command)
+            if failed(built):
+                status = 'NO BUILD'
+            else:
+                status = 'killed' if failed(run(test_command, timeout=300)) else 'SURVIVED'
+            path.write_text(original, encoding='utf-8', newline='\n')
+
+        counts[status] = counts.get(status, 0) + 1
+        print('%-9s %s' % (status, label), flush=True)
+
+    total = sum(counts.values())
+    killed = counts.get('killed', 0)
+    print('%d of %d mutations killed' % (killed, total))
+    for status in ('SURVIVED', 'NO BUILD', 'STALE'):
+        if status in counts:
+            print('%d %s' % (counts[status], status))
+    return 0 if total > 0 and killed == total else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
