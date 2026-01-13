@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows MSVC Debug
+            os: windows-latest
+            config: Debug
+          - name: Windows MSVC Release
+            os: windows-latest
+            config: Release
+          - name: Linux GCC Release
+            os: ubuntu-latest
+            config: Release
+            compiler: g++
+          - name: Linux Clang Release
+            os: ubuntu-latest
+            config: Release
+            compiler: clang++
+          # Debug keeps the assertions on while the sanitizers watch for
+          # memory errors and undefined behaviour.
+          - name: Linux GCC sanitizers
+            os: ubuntu-latest
+            config: Debug
+            compiler: g++
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=all
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        shell: bash
+        run: |
+          options=(-DCMAKE_BUILD_TYPE=${{ matrix.config }} -DLUMENTRACE_WARNINGS_AS_ERRORS=ON)
+          if [ -n "${{ matrix.compiler }}" ]; then
+            options+=(-DCMAKE_CXX_COMPILER=${{ matrix.compiler }})
+          fi
+          if [ -n "${{ matrix.flags }}" ]; then
+            options+=("-DCMAKE_CXX_FLAGS=${{ matrix.flags }}")
+          fi
+          cmake -S . -B build "${options[@]}"
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }} --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
