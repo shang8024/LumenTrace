@@ -30,6 +30,7 @@ endfunction()
 # code the program runs.
 add_library(lumentrace_core STATIC
     src/app/cli.cpp
+    src/geometry/cylinder.cpp
     src/geometry/quad.cpp
     src/geometry/shape.cpp
     src/geometry/sphere.cpp

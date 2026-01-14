@@ -27,6 +27,7 @@ INTEGRATOR = 'src/render/integrator.cpp'
 SHAPE = 'src/geometry/shape.cpp'
 SPHERE = 'src/geometry/sphere.cpp'
 QUAD = 'src/geometry/quad.cpp'
+CYLINDER = 'src/geometry/cylinder.cpp'
 TRANSFORM = 'src/math/transform.cpp'
 SCENE = 'src/scene/scene.cpp'
 IMAGE = 'src/render/image.cpp'
@@ -140,6 +141,32 @@ MUTATIONS = [
     ('quad: normal flipped', QUAD, '.normal = {0.0, 0.0, 1.0}}', '.normal = {0.0, 0.0, -1.0}}'),
     ('quad: far limit ignored', QUAD, QUAD_RANGE, 'if (!(t > t_min)) {'),
     ('quad: near limit ignored', QUAD, QUAD_RANGE, 'if (!(t < t_max)) {'),
+
+    ('cylinder: the wall never ends', CYLINDER, 'std::max(wall->enter, caps->enter)',
+     'wall->enter'),
+    ('cylinder: no caps on the way out', CYLINDER, 'std::min(wall->leave, caps->leave)',
+     'wall->leave'),
+    ('cylinder: wall and caps need not overlap', CYLINDER, 'if (enter > leave) {', 'if (false) {'),
+    ('cylinder: rim belongs to the cap on the way in', CYLINDER, 'wall->enter >= caps->enter',
+     'wall->enter > caps->enter'),
+    ('cylinder: rim belongs to the cap on the way out', CYLINDER, 'wall->leave <= caps->leave',
+     'wall->leave < caps->leave'),
+    ('cylinder: cap normals point inward', CYLINDER, 'ray.direction.y > 0.0 ? 1.0 : -1.0',
+     'ray.direction.y > 0.0 ? -1.0 : 1.0'),
+    ('cylinder: wall normal leans toward a cap', CYLINDER, 'Vec3{ray.at(t).x, 0.0, ray.at(t).z}',
+     'ray.at(t)'),
+    ('cylinder: range includes its ends on the way in', CYLINDER,
+     'enter > t_min && enter < t_max', 'enter >= t_min && enter <= t_max'),
+    ('cylinder: range includes its ends on the way out', CYLINDER,
+     'leave > t_min && leave < t_max', 'leave >= t_min && leave <= t_max'),
+    ('cylinder: a ray along the axis ignores the wall', CYLINDER, 'return c <= 0.0 ?',
+     'return c <= infinity ?'),
+    ('cylinder: a ray along the axis always misses', CYLINDER, 'return c <= 0.0 ?',
+     'return c < -infinity ?'),
+    ('cylinder: a ray along the caps ignores them', CYLINDER, 'std::abs(ray.origin.y) <= 1.0',
+     'std::abs(ray.origin.y) <= infinity'),
+    ('cylinder: caps in the wrong order for a falling ray', CYLINDER,
+     'Span{std::min(bottom, top), std::max(bottom, top)}', 'Span{bottom, top}'),
 
     ('transform: normals use the inverse without the transpose', TRANSFORM,
      'return inverse_[0] * normal.x + inverse_[1] * normal.y + inverse_[2] * normal.z;',

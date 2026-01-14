@@ -4,9 +4,9 @@ LumenTrace is a CPU ray tracer written in C++20. It grows one feature at
 a time, and each feature comes with tests that check it against results
 worked out by hand.
 
-The project is under development. Today it renders spheres, ellipsoids
-and parallelograms placed by affine transforms. Surfaces are shaded by
-ambient light or coloured by their normals.
+The project is under development. Today it renders spheres, ellipsoids,
+cylinders and parallelograms placed by affine transforms. Surfaces are
+shaded by ambient light or coloured by their normals.
 
 ## Build
 
@@ -60,12 +60,13 @@ rendering succeeds.
 - Ray and shape tests compare hit distances, hit points and normals with
   values worked out by hand. They cover rays that start inside a shape,
   rays along an edge, and shapes that are stretched, sheared or mirrored.
-- Normals on a sheared ellipsoid are compared with the gradient of the
-  ellipsoid's equation, which the tests work out on their own.
+- Normals on a sheared ellipsoid and on a tilted, stretched cylinder are
+  compared with the gradient of the surface's equation, which the tests
+  work out on their own.
 - Camera tests check the position, the view direction, the up direction,
   the field of view and the aspect ratio one at a time.
-- Render tests count the pixels a sphere covers and compare the count
-  with the size geometry predicts.
+- Render tests count the pixels a sphere or a cylinder covers and compare
+  the count with the size geometry predicts.
 - Two reference images in `tests/golden` must match byte for byte. They
   match on all three compilers listed above.
 
@@ -74,7 +75,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 97 bugs on its list.
+tests catch all 110 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -85,7 +86,7 @@ python tools/mutation_check.py
 | Folder | Contents |
 | --- | --- |
 | `src/math` | Vectors, colours, rays and affine transforms |
-| `src/geometry` | The `Shape` interface and the shapes: sphere and quad |
+| `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, materials, the scene and the built-in scenes |
 | `src/render` | The image buffer, the integrators and the render loop |
 | `src/io` | Image files |
@@ -103,9 +104,10 @@ folders above it in the table.
   +x on its right.
 - A world-space ray has a direction of length 1, so `t` is a distance.
 - Each shape is defined in its own object space: a sphere of radius 1 at
-  the origin, or a square from -1 to 1 in the plane z = 0. A `Transform`
-  places it in the world. A ray is moved into object space to be tested,
-  and keeps the same `t` there.
+  the origin, a cylinder of radius 1 around the y axis from y = -1 to
+  y = 1, or a square from -1 to 1 in the plane z = 0. A `Transform` places
+  it in the world. A ray is moved into object space to be tested, and
+  keeps the same `t` there.
 - A normal is moved to world space with the inverse transpose of the
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.

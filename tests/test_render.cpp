@@ -1,5 +1,6 @@
 #include "support.h"
 
+#include "geometry/cylinder.h"
 #include "geometry/quad.h"
 #include "geometry/sphere.h"
 #include "render/integrator.h"
@@ -114,6 +115,19 @@ TEST_CASE("render: the sphere's outline has the size geometry predicts")
     const Image narrow_view = render(sphere_ahead(60.0), ambient, {.width = 200, .height = 200});
     CHECK(lit_pixels_in_row(narrow_view, 100) == 122);
     CHECK(lit_pixels_in_column(narrow_view, 100) == 122);
+}
+
+TEST_CASE("render: a cylinder's outline has the size geometry predicts")
+{
+    // An upright cylinder of radius 1 four units away. Across, its outline has
+    // a half-angle of asin(1/4): tan(asin(1/4)) * 100 = 25.82 pixels. Its
+    // nearest point is three units away and the top is one unit up: 33.33.
+    Scene scene;
+    scene.camera = Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 90.0);
+    scene.add(std::make_unique<Cylinder>(Transform::translate({0, 0, -4})));
+    const Image image = render(scene, AmbientIntegrator{}, {.width = 200, .height = 200});
+    CHECK(lit_pixels_in_row(image, 100) == 52);
+    CHECK(lit_pixels_in_column(image, 100) == 66);
 }
 
 TEST_CASE("render: a sphere stays round in an image that is not square")
