@@ -10,7 +10,7 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 2> names{"ambient", "normals"};
+constexpr std::array<std::string_view, 3> names{"ambient", "normals", "phong"};
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
 }  // namespace
@@ -36,6 +36,16 @@ Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray) const
     return {0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
 }
 
+Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
+    if (!hit) {
+        return scene.background;
+    }
+
+    return direct_lighting(scene, *hit, -ray.direction);
+}
+
 std::span<const std::string_view> integrator_names()
 {
     return names;
@@ -48,6 +58,9 @@ std::unique_ptr<Integrator> make_integrator(std::string_view name)
     }
     if (name == "normals") {
         return std::make_unique<NormalIntegrator>();
+    }
+    if (name == "phong") {
+        return std::make_unique<PhongIntegrator>();
     }
     throw std::invalid_argument("Unknown integrator '" + std::string{name} + "'");
 }

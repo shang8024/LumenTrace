@@ -6,7 +6,7 @@ worked out by hand.
 
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
-shaded by ambient light or coloured by their normals.
+lit by ambient light and point lights, or coloured by their normals.
 
 ## Build
 
@@ -41,14 +41,17 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. PPM is the only format so far |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--integrator NAME` | Lighting method: `ambient` (default) or `normals` |
+| `--integrator NAME` | Lighting method: `ambient` (default), `normals` or `phong` |
 | `--help` | Shows the options |
 
 `sphere` is one white sphere on black. `shapes` is a tilted ellipsoid
 and a sphere above a square floor. `primitives` is a sphere, a cylinder
-and an ellipsoid standing on a floor. The `normals` integrator shows the
-direction each surface faces as a colour, which makes mistakes in the
-geometry easy to see.
+and an ellipsoid standing on a floor.
+
+The `ambient` integrator gives each surface one flat colour. `phong` adds
+diffuse light and highlights from the scene's point lights. `normals`
+shows the direction each surface faces as a colour, which makes mistakes
+in the geometry easy to see.
 
 The exit status is 0 on success, 1 if rendering or writing fails and 2
 if the command line is wrong. The output file is written only after
@@ -79,7 +82,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 129 bugs on its list.
+tests catch all 132 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

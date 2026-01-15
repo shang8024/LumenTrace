@@ -34,6 +34,13 @@ public:
     Color radiance(const Scene& scene, const Ray& ray) const override;
 };
 
+// Ambient light plus diffuse light and highlights from the scene's lamps. See
+// direct_lighting.
+class PhongIntegrator final : public Integrator {
+public:
+    Color radiance(const Scene& scene, const Ray& ray) const override;
+};
+
 // The names make_integrator accepts.
 std::span<const std::string_view> integrator_names();
 

@@ -106,6 +106,24 @@ MUTATIONS = [
      '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
+    ('phong: background ignored', INTEGRATOR,
+     '''        return scene.background;
+    }
+
+    return direct_lighting''',
+     '''        return Color{};
+    }
+
+    return direct_lighting'''),
+    ('phong: surfaces behind the ray are seen', INTEGRATOR,
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
+    ('phong: the viewer is on the far side', INTEGRATOR,
+     'direct_lighting(scene, *hit, -ray.direction)', 'direct_lighting(scene, *hit, ray.direction)'),
     ('normals: x and y swapped', INTEGRATOR, NORMAL_COLOR,
      '{0.5 * (normal.y + 1.0), 0.5 * (normal.x + 1.0), 0.5 * (normal.z + 1.0)}'),
     ('normals: not remapped to [0, 1]', INTEGRATOR, NORMAL_COLOR,

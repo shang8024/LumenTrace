@@ -7,6 +7,7 @@
 #include "render/renderer.h"
 #include "scene/presets.h"
 
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -177,6 +178,84 @@ TEST_CASE("normals: each axis has its own colour")
     CHECK_COLOR(normals.radiance(scene, {{5, 0, -3}, {-1, 0, 0}}), 1.0, 0.5, 0.5);
     CHECK_COLOR(normals.radiance(scene, {{0, 5, -3}, {0, -1, 0}}), 0.5, 1.0, 0.5);
     CHECK_COLOR(normals.radiance(scene, {{-5, 0, -3}, {1, 0, 0}}), 0.0, 0.5, 0.5);
+}
+
+TEST_CASE("phong: a ray sees the light its surface sends back along it")
+{
+    // Both the ray and the lamp are 45 degrees from the floor's normal, on
+    // opposite sides, so the ray runs along the mirror direction.
+    Scene scene;
+    scene.ambient_light = {0.5, 0.5, 0.5};
+    scene.lights = {{.position = {-4, 4, 0}, .intensity = {1.0, 0.5, 0.0}}};
+    scene.add(std::make_unique<Quad>(Transform::rotate_x(-90)),
+              Material{.color = {0.2, 0.4, 0.8}, .ambient = 0.1, .diffuse = 0.5, .specular = 0.3});
+
+    // Ambient 0.05 x colour, diffuse 0.5 cos(45 degrees) x colour x lamp, and
+    // the highlight at 0.3 x lamp.
+    const double diffuse = 0.5 * std::sqrt(0.5);
+    const PhongIntegrator phong;
+    const Color seen = phong.radiance(scene, {{2, 2, 0}, normalized({-1, -1, 0})});
+    CHECK_COLOR(seen, 0.2 * (0.05 + diffuse) + 0.3, 0.4 * (0.05 + 0.5 * diffuse) + 0.15, 0.04);
+
+    // From the lamp's own side the highlight is far away: cos(90 degrees).
+    const Color other_side = phong.radiance(scene, {{-2, 2, 0}, normalized({1, -1, 0})});
+    CHECK_COLOR(other_side, 0.2 * (0.05 + diffuse), 0.4 * (0.05 + 0.5 * diffuse), 0.04);
+}
+
+TEST_CASE("phong: a ray that hits nothing sees the background")
+{
+    Scene scene = sphere_ahead(90.0);
+    scene.background = {0.1, 0.2, 0.3};
+    scene.lights = {{.position = {0, 5, 0}}};
+    const PhongIntegrator phong;
+    CHECK_COLOR(phong.radiance(scene, {{0, 0, 0}, {0, 1, 0}}), 0.1, 0.2, 0.3);
+    CHECK_COLOR(phong.radiance(scene, {{0, 0, 0}, {0, 0, 1}}), 0.1, 0.2, 0.3);  // Behind.
+}
+
+TEST_CASE("phong: a lamp at the centre lights the inside of a sphere evenly")
+{
+    // Every ray from the centre meets the wall head on, and so does the light.
+    Scene scene;
+    scene.lights = {{.position = {0, 0, 0}}};
+    scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 2.0),
+              Material{.ambient = 0.0, .diffuse = 0.5, .specular = 0.25});
+    const Image image = render(scene, PhongIntegrator{}, {.width = 8, .height = 8});
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            CHECK_COLOR(image.at(x, y), 0.75, 0.75, 0.75);
+        }
+    }
+}
+
+TEST_CASE("phong: both sides of a flat shape can be lit")
+{
+    // The square faces away from the camera.
+    Scene scene;
+    scene.add(std::make_unique<Quad>(Transform::translate({0, 0, -3}) * Transform::rotate_y(180)),
+              Material{.ambient = 0.1, .diffuse = 0.5});
+    const Ray ray{{0, 0, 0}, {0, 0, -1}};
+    const PhongIntegrator phong;
+
+    scene.lights = {{.position = {0, 0, 2}}};
+    CHECK_COLOR(phong.radiance(scene, ray), 0.6, 0.6, 0.6);
+    scene.lights = {{.position = {0, 0, -9}}};
+    CHECK_COLOR(phong.radiance(scene, ray), 0.1, 0.1, 0.1);
+}
+
+TEST_CASE("phong: a scene with mirror symmetry gives an image with mirror symmetry")
+{
+    Scene scene = sphere_ahead(60.0);
+    scene.objects[0].material = {.ambient = 0.1, .diffuse = 0.6, .specular = 0.4, .shininess = 10};
+    scene.lights = {{.position = {-3, 2, 0}}, {.position = {3, 2, 0}}};
+    const Image image = render(scene, PhongIntegrator{}, {.width = 32, .height = 32});
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            const Color right = image.at(31 - x, y);
+            CHECK_COLOR(image.at(x, y), right.r, right.g, right.b);
+        }
+    }
+    // The lamps are above, so the top of the sphere is brighter than the bottom.
+    CHECK(image.at(16, 8).r > image.at(16, 23).r + 0.1);
 }
 
 TEST_CASE("presets: every scene renders with every integrator")
