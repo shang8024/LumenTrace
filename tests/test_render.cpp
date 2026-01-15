@@ -74,6 +74,12 @@ TEST_CASE("render: the built-in scenes match their reference images")
                  "sphere-64.ppm");
     CHECK_GOLDEN(render(make_scene("shapes"), ambient, {.width = 64, .height = 64}),
                  "shapes-64.ppm");
+    CHECK_GOLDEN(render(make_scene("primitives"), ambient, {.width = 64, .height = 64}),
+                 "primitives-64.ppm");
+
+    // The flat colours above cannot show a wrong normal. These can.
+    CHECK_GOLDEN(render(make_scene("primitives"), NormalIntegrator{}, {.width = 64, .height = 64}),
+                 "primitives-normals-64.ppm");
 }
 
 TEST_CASE("render: a ray goes through the centre of each pixel")

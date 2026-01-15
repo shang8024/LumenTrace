@@ -1,5 +1,6 @@
 #include "scene/presets.h"
 
+#include "geometry/cylinder.h"
 #include "geometry/quad.h"
 #include "geometry/sphere.h"
 
@@ -11,7 +12,7 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 2> names{"sphere", "shapes"};
+constexpr std::array<std::string_view, 3> names{"sphere", "shapes", "primitives"};
 
 // One white sphere in front of the camera.
 Scene make_sphere_scene()
@@ -43,6 +44,31 @@ Scene make_shapes_scene()
     return scene;
 }
 
+// A sphere, a cylinder and a leaning ellipsoid standing on a square floor.
+Scene make_primitives_scene()
+{
+    Scene scene;
+    scene.camera = Camera({0.0, 3.0, 6.0}, {0.0, -2.4, -6.2}, {0.0, 1.0, 0.0}, 40.0);
+    scene.background = {0.08, 0.10, 0.14};
+
+    const Transform floor = Transform::from_axes({3.2, 0.0, 0.0}, {0.0, 0.0, -3.2},
+                                                 {0.0, 1.0, 0.0}, {0.0, 0.0, -0.4});
+    scene.add(std::make_unique<Quad>(floor), Material{.color = {0.42, 0.42, 0.46}});
+
+    scene.add(std::make_unique<Sphere>(Vec3{-1.3, 0.75, 0.2}, 0.75),
+              Material{.color = {0.95, 0.45, 0.20}});
+
+    const Transform cylinder =
+        Transform::translate({0.15, 0.8, -1.0}) * Transform::scale({0.6, 0.8, 0.6});
+    scene.add(std::make_unique<Cylinder>(cylinder), Material{.color = {0.35, 0.70, 0.45}});
+
+    const Transform ellipsoid = Transform::translate({1.35, 0.48, 0.35}) *
+                                Transform::rotate_y(-20) * Transform::rotate_z(25) *
+                                Transform::scale({0.75, 0.40, 0.45});
+    scene.add(std::make_unique<Sphere>(ellipsoid), Material{.color = {0.30, 0.60, 0.90}});
+    return scene;
+}
+
 }  // namespace
 
 std::span<const std::string_view> scene_names()
@@ -57,6 +83,9 @@ Scene make_scene(std::string_view name)
     }
     if (name == "shapes") {
         return make_shapes_scene();
+    }
+    if (name == "primitives") {
+        return make_primitives_scene();
     }
     throw std::invalid_argument("Unknown scene '" + std::string{name} + "'");
 }

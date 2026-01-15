@@ -285,6 +285,12 @@ MUTATIONS = [
     ('presets: sphere scene radius 1 -> 1.02', PRESETS, 'Vec3{0.0, 0.0, -3.0}, 1.0)',
      'Vec3{0.0, 0.0, -3.0}, 1.02)'),
     ('presets: ambient light changed by 0.01', PRESETS, '{0.75, 0.9, 1.0}', '{0.75, 0.9, 0.99}'),
+    ('presets: cylinder widened by 0.02', PRESETS, 'Transform::scale({0.6, 0.8, 0.6})',
+     'Transform::scale({0.62, 0.8, 0.62})'),
+    ('presets: leaning ellipsoid turned by 2 degrees', PRESETS, 'Transform::rotate_z(25)',
+     'Transform::rotate_z(27)'),
+    ('presets: primitives background changed by 0.02', PRESETS, '{0.08, 0.10, 0.14}',
+     '{0.08, 0.12, 0.14}'),
     ('presets: floor moved by 0.05', PRESETS, '{0.0, -1.1, -5.5}', '{0.0, -1.15, -5.5}'),
 
     ('vec3: cross product left-handed', VEC3,
