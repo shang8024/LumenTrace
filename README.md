@@ -66,6 +66,9 @@ rendering succeeds.
   work out on their own.
 - Camera tests check the position, the view direction, the up direction,
   the field of view and the aspect ratio one at a time.
+- Shading tests compare diffuse light and highlights with the Phong
+  formula worked out by hand, for lamps in front of a surface and behind
+  it.
 - Render tests count the pixels a sphere or a cylinder covers and compare
   the count with the size geometry predicts.
 - The reference images in `tests/golden` must match byte for byte. They
@@ -76,7 +79,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 113 bugs on its list.
+tests catch all 129 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -88,8 +91,8 @@ python tools/mutation_check.py
 | --- | --- |
 | `src/math` | Vectors, colours, rays and affine transforms |
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
-| `src/scene` | Camera, materials, the scene and the built-in scenes |
-| `src/render` | The image buffer, the integrators and the render loop |
+| `src/scene` | Camera, lights, materials, the scene and the built-in scenes |
+| `src/render` | The image buffer, shading, the integrators and the render loop |
 | `src/io` | Image files |
 | `src/app` | The command line |
 | `tests` | Unit tests, a small test harness and the reference images |
@@ -112,6 +115,8 @@ folders above it in the table.
 - A normal is moved to world space with the inverse transpose of the
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.
+- A point light does not fade with distance, and highlights take the
+  colour of the light. Both follow the classic Phong model.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
   written.

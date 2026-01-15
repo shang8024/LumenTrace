@@ -7,9 +7,7 @@
 #include "render/renderer.h"
 #include "scene/presets.h"
 
-#include <cmath>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
@@ -49,23 +47,7 @@ int lit_pixels_in_column(const Image& image, int x)
     return count;
 }
 
-void check_color(const Color& actual, const Color& expected, const char* file, int line)
-{
-    const double tolerance = 1e-12;
-    const bool same = std::abs(actual.r - expected.r) <= tolerance &&
-                      std::abs(actual.g - expected.g) <= tolerance &&
-                      std::abs(actual.b - expected.b) <= tolerance;
-    if (!same) {
-        std::ostringstream message;
-        message << "colour is (" << actual.r << ", " << actual.g << ", " << actual.b
-                << "), expected (" << expected.r << ", " << expected.g << ", " << expected.b << ")";
-        check::fail(file, line, message.str());
-    }
-}
-
 }  // namespace
-
-#define CHECK_COLOR(actual, ...) check_color((actual), Color{__VA_ARGS__}, __FILE__, __LINE__)
 
 TEST_CASE("render: the built-in scenes match their reference images")
 {

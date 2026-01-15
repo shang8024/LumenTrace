@@ -36,6 +36,17 @@ TEST_CASE("vec3: normalized keeps the direction and gives unit length")
     CHECK_NEAR(length(unit), 1.0, 1e-15);
 }
 
+TEST_CASE("vec3: a mirror turns back only the part along its normal")
+{
+    CHECK(nearly_equal(reflect({3, -4, 5}, {0, 1, 0}), {3, 4, 5}, 0.0));
+    CHECK(nearly_equal(reflect({3, -4, 5}, {0, -1, 0}), {3, 4, 5}, 0.0));
+    CHECK(nearly_equal(reflect({3, 0, 5}, {0, 1, 0}), {3, 0, 5}, 0.0));
+
+    // d - 2 (d . n) n with n = (1, 2, 2) / 3 and d . n = 5 / 3.
+    const Vec3 tilted = reflect({3, -4, 5}, {1.0 / 3, 2.0 / 3, 2.0 / 3});
+    CHECK(nearly_equal(tilted, {17.0 / 9, -56.0 / 9, 25.0 / 9}, 1e-14));
+}
+
 TEST_CASE("color: light is filtered one channel at a time")
 {
     const Color filtered = Color{1.0, 0.5, 0.25} * Color{0.5, 0.5, 2.0};

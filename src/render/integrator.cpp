@@ -1,5 +1,7 @@
 #include "render/integrator.h"
 
+#include "render/shading.h"
+
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -20,8 +22,7 @@ Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
         return scene.background;
     }
 
-    const Material& material = hit->object->material;
-    return material.color * material.ambient * scene.ambient_light;
+    return ambient_lighting(scene, hit->object->material);
 }
 
 Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray) const

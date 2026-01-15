@@ -3,6 +3,7 @@
 #include "geometry/shape.h"
 #include "math/color.h"
 #include "scene/camera.h"
+#include "scene/light.h"
 #include "scene/material.h"
 
 #include <memory>
@@ -27,6 +28,7 @@ struct Scene {
     Color background;  // Seen where a ray leaves the scene.
     Color ambient_light{1.0, 1.0, 1.0};
     std::vector<SceneObject> objects;
+    std::vector<PointLight> lights;
 
     void add(std::unique_ptr<Shape> shape, Material material = {});
 

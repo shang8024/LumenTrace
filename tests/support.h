@@ -3,6 +3,7 @@
 #include "check.h"
 
 #include "io/ppm.h"
+#include "math/color.h"
 #include "math/vec3.h"
 #include "render/image.h"
 
@@ -27,6 +28,20 @@ inline bool nearly_equal(lt::Vec3 a, lt::Vec3 b, double tolerance)
 {
     return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance &&
            std::abs(a.z - b.z) <= tolerance;
+}
+
+inline void expect_color(lt::Color actual, lt::Color expected, const char* file, int line)
+{
+    const double tolerance = 1e-12;
+    const bool same = std::abs(actual.r - expected.r) <= tolerance &&
+                      std::abs(actual.g - expected.g) <= tolerance &&
+                      std::abs(actual.b - expected.b) <= tolerance;
+    if (!same) {
+        std::ostringstream message;
+        message << "colour is (" << actual.r << ", " << actual.g << ", " << actual.b
+                << "), expected (" << expected.r << ", " << expected.g << ", " << expected.b << ")";
+        check::fail(file, line, message.str());
+    }
 }
 
 // A reference image checked into tests/golden.
@@ -106,6 +121,10 @@ inline void expect_golden(const lt::Image& image, std::string_view golden_name,
 }
 
 }  // namespace test
+
+// The colour's channels must be the three values given after it.
+#define CHECK_COLOR(actual, ...) \
+    test::expect_color((actual), lt::Color{__VA_ARGS__}, __FILE__, __LINE__)
 
 // The render must equal the reference image byte for byte.
 #define CHECK_GOLDEN(image, golden_name) \

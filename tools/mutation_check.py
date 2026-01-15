@@ -24,6 +24,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 CAMERA = 'src/scene/camera.cpp'
 RENDERER = 'src/render/renderer.cpp'
 INTEGRATOR = 'src/render/integrator.cpp'
+SHADING = 'src/render/shading.cpp'
 SHAPE = 'src/geometry/shape.cpp'
 SPHERE = 'src/geometry/sphere.cpp'
 QUAD = 'src/geometry/quad.cpp'
@@ -83,21 +84,21 @@ MUTATIONS = [
      'static_cast<double>(settings.width) / settings.height',
      'static_cast<double>(settings.height) / settings.width'),
 
-    ('ambient: material.ambient ignored', INTEGRATOR, AMBIENT,
+    ('ambient: material.ambient ignored', SHADING, AMBIENT,
      'material.color * scene.ambient_light'),
-    ('ambient: scene ambient light ignored', INTEGRATOR, AMBIENT,
+    ('ambient: scene ambient light ignored', SHADING, AMBIENT,
      'material.color * material.ambient'),
-    ('ambient: material colour ignored', INTEGRATOR, AMBIENT,
+    ('ambient: material colour ignored', SHADING, AMBIENT,
      'Color{1.0, 1.0, 1.0} * material.ambient * scene.ambient_light'),
     ('ambient: background ignored', INTEGRATOR,
      '''        return scene.background;
     }
 
-    const Material& material''',
+    return ambient_lighting''',
      '''        return Color{};
     }
 
-    const Material& material'''),
+    return ambient_lighting'''),
     ('ambient: surfaces behind the ray are seen', INTEGRATOR,
      '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
 {
@@ -109,6 +110,34 @@ MUTATIONS = [
      '{0.5 * (normal.y + 1.0), 0.5 * (normal.x + 1.0), 0.5 * (normal.z + 1.0)}'),
     ('normals: not remapped to [0, 1]', INTEGRATOR, NORMAL_COLOR,
      '{normal.x, normal.y, normal.z}'),
+
+    ('shading: diffuse light ignores the angle', SHADING,
+     'material.diffuse * dot(normal, to_light)', 'material.diffuse'),
+    ('shading: diffuse light grows with distance', SHADING,
+     'material.diffuse * dot(normal, to_light)', 'material.diffuse * dot(normal, offset)'),
+    ('shading: diffuse share ignored', SHADING, 'material.diffuse * dot(normal, to_light)',
+     'dot(normal, to_light)'),
+    ('shading: diffuse light misses the surface colour', SHADING,
+     'const Color diffuse = material.color *', 'const Color diffuse = Color{1.0, 1.0, 1.0} *'),
+    ('shading: highlight takes the surface colour', SHADING,
+     'diffuse + Color{specular, specular, specular}', 'diffuse + material.color * specular'),
+    ('shading: specular share ignored', SHADING, 'material.specular * std::pow', 'std::pow'),
+    ('shading: shininess ignored', SHADING, 'std::pow(alignment, material.shininess)', 'alignment'),
+    ('shading: highlight on the far side', SHADING, 'std::max(0.0, dot(mirrored, to_viewer))',
+     'std::abs(dot(mirrored, to_viewer))'),
+    ('shading: highlight looks at the lamp', SHADING, 'dot(mirrored, to_viewer)',
+     'dot(to_light, to_viewer)'),
+    ('shading: lamp colour ignored', SHADING, 'total += light.intensity * (', 'total += 1.0 * ('),
+    ('shading: only the last lamp counts', SHADING, 'total += light.intensity',
+     'total = light.intensity'),
+    ('shading: lamps behind the surface count', SHADING, 'if (!(dot(normal, offset) > 0.0)) {',
+     'if (dot(offset, offset) == 0.0) {'),
+    ('shading: the front is always the lit side', SHADING,
+     'hit.hit.front_face ? hit.hit.normal : -hit.hit.normal', 'hit.hit.normal'),
+    ('shading: hit point taken as the origin', SHADING, 'light.position - hit.hit.point',
+     'light.position'),
+    ('shading: ambient light left out', SHADING, 'Color total = ambient_lighting(scene, material);',
+     'Color total;'),
 
     ('shape: normal moved like a direction', SHAPE, WORLD_NORMAL,
      'normalized(object_to_world_.point_to_world(local_hit->normal) - '
@@ -304,6 +333,9 @@ MUTATIONS = [
      'return a.x * b.x + a.y * b.y;'),
     ('vec3: normalized returns its argument', VEC3, 'return v * (1.0 / v_length);',
      'return v_length > 0.0 ? v : v;'),
+
+    ('vec3: a mirror absorbs instead of turning back', VEC3,
+     'normal * (2.0 * dot(direction, normal))', 'normal * dot(direction, normal)'),
 
     ('color: product mixes channels', COLOR, 'return {a.r * b.r, a.g * b.g, a.b * b.b};',
      'return {a.r * b.r, a.g * b.b, a.b * b.g};'),

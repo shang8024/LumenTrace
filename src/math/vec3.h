@@ -70,4 +70,11 @@ inline Vec3 normalized(Vec3 v)
     return v * (1.0 / v_length);
 }
 
+// Where a direction goes after bouncing off a mirror. The normal has unit
+// length and may point to either side of the mirror.
+constexpr Vec3 reflect(Vec3 direction, Vec3 normal)
+{
+    return direction - normal * (2.0 * dot(direction, normal));
+}
+
 }  // namespace lt
