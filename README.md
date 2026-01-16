@@ -70,6 +70,8 @@ rendering succeeds.
   work out on their own.
 - Camera tests check the position, the view direction, the up direction,
   the field of view and the aspect ratio one at a time.
+- More than 300,000 rays are sent off the surfaces of a sphere, a cylinder
+  and a square, and none may hit the surface it starts from.
 - Shading tests compare diffuse light and highlights with the Phong
   formula worked out by hand, for lamps in front of a surface and behind
   it.
@@ -83,7 +85,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 135 bugs on its list.
+tests catch all 144 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -116,6 +118,8 @@ folders above it in the table.
   y = 1, or a square from -1 to 1 in the plane z = 0. A `Transform` places
   it in the world. A ray is moved into object space to be tested, and
   keeps the same `t` there.
+- A ray that starts on a surface is made by `spawn_ray`, which moves its
+  origin off the surface by more than the rounding error.
 - A normal is moved to world space with the inverse transpose of the
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.

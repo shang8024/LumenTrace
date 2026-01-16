@@ -36,6 +36,7 @@ PPM = 'src/io/ppm.cpp'
 CLI = 'src/app/cli.cpp'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
+RAY = 'src/math/ray.h'
 COLOR = 'src/math/color.h'
 
 AMBIENT = 'material.color * material.ambient * scene.ambient_light'
@@ -357,6 +358,18 @@ MUTATIONS = [
 
     ('vec3: a mirror absorbs instead of turning back', VEC3,
      'normal * (2.0 * dot(direction, normal))', 'normal * dot(direction, normal)'),
+
+    ('ray: no step off the surface', RAY, 'side * 1e-9 * size', '0.0 * side * size'),
+    ('ray: step to the wrong side', RAY, '< 0.0 ? -1.0 : 1.0', '< 0.0 ? 1.0 : -1.0'),
+    ('ray: step always outward', RAY, '< 0.0 ? -1.0 : 1.0', '< 0.0 ? 1.0 : 1.0'),
+    ('ray: step ignores the size of the coordinates', RAY, 'side * 1e-9 * size',
+     'side * 1e-9 + 0.0 * size'),
+    ('ray: step ignores the size of x', RAY, '{1.0, std::abs(point.x), ', '{1.0, '),
+    ('ray: step ignores the size of y', RAY, 'std::abs(point.y), ', ''),
+    ('ray: step ignores the size of z', RAY, ', std::abs(point.z)}', '}'),
+    ('ray: step forgets that a coordinate can be negative', RAY, ', std::abs(point.z)}',
+     ', point.z}'),
+    ('ray: step too large', RAY, 'side * 1e-9 * size', 'side * 1e-4 * size'),
 
     ('color: product mixes channels', COLOR, 'return {a.r * b.r, a.g * b.g, a.b * b.b};',
      'return {a.r * b.r, a.g * b.b, a.b * b.g};'),

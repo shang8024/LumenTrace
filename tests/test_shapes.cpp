@@ -3,11 +3,13 @@
 #include "geometry/cylinder.h"
 #include "geometry/quad.h"
 #include "geometry/sphere.h"
+#include "math/ray.h"
 #include "math/transform.h"
 #include "scene/scene.h"
 
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 
@@ -20,6 +22,62 @@ bool hits_at(const Shape& shape, const Ray& ray, double t_min, double t_max, dou
 {
     const std::optional<Hit> hit = shape.intersect(ray, t_min, t_max);
     return hit && std::abs(hit->t - expected_t) < 1e-12;
+}
+
+// Random numbers that are the same on every run and every compiler.
+class Random {
+public:
+    double uniform(double low, double high)
+    {
+        return low + (high - low) * (static_cast<double>(bits_()) / 4294967296.0);
+    }
+
+    Vec3 unit_vector()
+    {
+        for (;;) {
+            const double x = uniform(-1, 1);
+            const double y = uniform(-1, 1);
+            const double z = uniform(-1, 1);
+            const double squared = x * x + y * y + z * z;
+            if (squared > 0.01 && squared <= 1.0) {
+                return normalized({x, y, z});
+            }
+        }
+    }
+
+private:
+    std::mt19937 bits_{1};
+};
+
+struct Departures {
+    int rays = 0;
+    int self_hits = 0;
+};
+
+// Find points on a shape by shooting rays at it from all around. Send a ray
+// from each point away from the surface, on the side its normal points to. No
+// shape here bends toward that side, so a hit is always a mistake.
+Departures leave_surface(const Shape& shape, const Transform& placement, int count)
+{
+    Random random;
+    Departures result;
+    for (int i = 0; i < count; ++i) {
+        const Vec3 eye = placement.point_to_world(5.0 * random.unit_vector());
+        const Vec3 target = placement.point_to_world(random.unit_vector());
+        const Ray ray{eye, normalized(target - eye)};
+        const std::optional<Hit> hit = shape.intersect(ray, 0.0, test::infinity);
+        if (!hit) {
+            continue;
+        }
+
+        const Vec3 any_direction = random.unit_vector();
+        const Vec3 direction =
+            dot(any_direction, hit->normal) < 0.0 ? -any_direction : any_direction;
+        const Ray leaving = spawn_ray(hit->point, hit->normal, direction);
+        result.rays += 1;
+        result.self_hits += shape.intersect(leaving, 0.0, test::infinity) ? 1 : 0;
+    }
+    return result;
 }
 
 // The direction in which function grows fastest at a point, by central
@@ -274,17 +332,15 @@ TEST_CASE("cylinder: no ray slips in between the wall and a cap")
     // Aim from outside at points on the rim pulled in by a few rounding
     // errors. Every such ray passes through the solid.
     const Cylinder cylinder(Transform{});
-    std::mt19937 bits(1);
-    const auto uniform = [&](double low, double high) {
-        return low + (high - low) * (static_cast<double>(bits()) / 4294967296.0);
-    };
-
+    Random random;
     int misses = 0;
     for (int i = 0; i < 20000; ++i) {
-        const double angle = uniform(0.0, 6.28318530717958648);
+        const double angle = random.uniform(0.0, 2.0 * std::numbers::pi);
         const double height = i % 2 == 0 ? 1.0 : -1.0;
         const Vec3 rim{std::cos(angle), height, std::sin(angle)};
-        const Vec3 eye{uniform(-4, 4), height * uniform(1.5, 4), uniform(-4, 4)};
+        const double x = random.uniform(-4, 4);
+        const double z = random.uniform(-4, 4);
+        const Vec3 eye{x, height * random.uniform(1.5, 4), z};
         const Vec3 target = rim * (1.0 - 1e-12);
         misses += cylinder.intersect({eye, normalized(target - eye)}, 0.0, 100.0) ? 0 : 1;
     }
@@ -327,6 +383,68 @@ TEST_CASE("cylinder: normals follow the surface through rotation and uneven scal
     }
     CHECK(wall_hits > 0);
     CHECK(cap_hits > 0);
+}
+
+TEST_CASE("spawn_ray: a ray leaving a surface does not hit it again")
+{
+    const struct {
+        Vec3 position;
+        int count;
+    } places[] = {
+        {{0.7, -0.4, -4}, 100000},
+        // Far out along each axis, where rounding moves a point by about 1e-9.
+        {{3e7, 0, 0}, 10000},
+        {{0, 3e7, 0}, 10000},
+        {{0, 0, -3e7}, 10000},
+    };
+    for (const auto& [position, count] : places) {
+        const Transform placement = Transform::translate(position) * Transform::rotate_z(25) *
+                                    Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6});
+        const Sphere sphere(placement);
+        const Cylinder cylinder(placement);
+        const Quad quad(placement);
+        for (const Shape* shape : {static_cast<const Shape*>(&sphere),
+                                   static_cast<const Shape*>(&cylinder),
+                                   static_cast<const Shape*>(&quad)}) {
+            const Departures departures = leave_surface(*shape, placement, count);
+            CHECK(departures.rays > count / 3);
+            CHECK(departures.self_hits == 0);
+        }
+    }
+}
+
+TEST_CASE("spawn_ray: a ray going in starts on the inside")
+{
+    // Inside a sphere of radius r, a ray at an angle to the normal comes out
+    // again after 2 r cos(angle).
+    const Sphere sphere({0.3, -0.2, -4}, 1.5);
+    Random random;
+    int rays = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const std::optional<Hit> hit =
+            sphere.intersect({{0.3, -0.2, -4}, random.unit_vector()}, 0.0, 10.0);
+        REQUIRE(hit.has_value());
+        const Vec3 direction = random.unit_vector();
+        const double cosine = -dot(direction, hit->normal);
+        if (cosine < 0.05) {
+            continue;
+        }
+
+        const std::optional<Hit> exit =
+            sphere.intersect(spawn_ray(hit->point, hit->normal, direction), 0.0, 10.0);
+        REQUIRE(exit.has_value());
+        CHECK_NEAR(exit->t, 3.0 * cosine, 1e-6);
+        ++rays;
+    }
+    CHECK(rays > 300);
+}
+
+TEST_CASE("spawn_ray: the direction is kept")
+{
+    const Ray ray = spawn_ray({1, 2, 3}, {0, 1, 0}, {0.6, -0.8, 0});
+    CHECK(nearly_equal(ray.direction, {0.6, -0.8, 0}, 0.0));
+    CHECK(nearly_equal(ray.origin, {1, 2, 3}, 1e-8));
+    CHECK(ray.origin.y < 2.0);
 }
 
 TEST_CASE("scene: the nearest object wins in either order")
