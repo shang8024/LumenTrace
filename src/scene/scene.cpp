@@ -1,5 +1,6 @@
 #include "scene/scene.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace lt {
@@ -21,6 +22,13 @@ std::optional<SceneHit> Scene::closest_hit(const Ray& ray, double t_min, double 
     }
 
     return closest;
+}
+
+bool Scene::occluded(const Ray& ray, double t_min, double t_max) const
+{
+    return std::any_of(objects.begin(), objects.end(), [&](const SceneObject& object) {
+        return object.shape->intersect(ray, t_min, t_max).has_value();
+    });
 }
 
 }  // namespace lt

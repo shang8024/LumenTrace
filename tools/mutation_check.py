@@ -251,14 +251,22 @@ MUTATIONS = [
      'return Transform(Matrix{x_axis, y_axis, z_axis}, translation);'),
 
     ('scene: last hit wins instead of the nearest', SCENE, 't_max = hit->t;', ';'),
-    ('scene: near limit ignored', SCENE, 'object.shape->intersect(ray, t_min, t_max)',
-     'object.shape->intersect(ray, 0.0, t_max)'),
+    ('scene: near limit ignored', SCENE, 'hit = object.shape->intersect(ray, t_min, t_max)',
+     'hit = object.shape->intersect(ray, 0.0, t_max)'),
     ('scene: first hit wins', SCENE,
      '''            t_max = hit->t;
         }''',
      '''            t_max = hit->t;
             break;
         }'''),
+
+    ('scene: something far away blocks a short ray', SCENE,
+     'object.shape->intersect(ray, t_min, t_max).has_value()',
+     'object.shape->intersect(ray, t_min, t_max + 1e9).has_value()'),
+    ('scene: something before the range blocks a ray', SCENE,
+     'object.shape->intersect(ray, t_min, t_max).has_value()',
+     'object.shape->intersect(ray, 0.0 * t_min, t_max).has_value()'),
+    ('scene: every object must block a ray', SCENE, 'std::any_of', 'std::all_of'),
 
     ('image: bytes truncated instead of rounded', IMAGE,
      'std::lround(255.0 * std::clamp(value, 0.0, 1.0))',

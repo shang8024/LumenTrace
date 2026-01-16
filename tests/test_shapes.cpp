@@ -473,3 +473,42 @@ TEST_CASE("scene: hits outside the search range do not count")
     CHECK(beyond->object == &scene.objects[1]);
     CHECK_NEAR(beyond->hit.t, 5.0, 1e-12);
 }
+
+TEST_CASE("scene: anything in the range blocks a ray")
+{
+    const Ray ray{{0, 0, 0}, {0, 0, 1}};
+    CHECK(!Scene{}.occluded(ray, 0.0, 10.0));
+
+    // The ray meets the sphere at 2 and 4 and the square at 5.
+    for (const bool sphere_first : {true, false}) {
+        const Scene scene = sphere_before_quad(sphere_first);
+        CHECK(scene.occluded(ray, 0.0, 10.0));
+        CHECK(scene.occluded(ray, 0.0, 2.1));
+        CHECK(scene.occluded(ray, 3.0, 4.5));
+        CHECK(scene.occluded(ray, 4.5, 10.0));
+        CHECK(!scene.occluded(ray, 0.0, 2.0));  // Stops short of the sphere.
+        CHECK(!scene.occluded(ray, 2.0, 4.0));  // Within the sphere.
+        CHECK(!scene.occluded(ray, 4.0, 5.0));  // In the gap.
+        CHECK(!scene.occluded(ray, 5.0, 10.0));
+        CHECK(!scene.occluded({{0, 0, 0}, {0, 0, -1}}, 0.0, 10.0));  // Behind the ray.
+    }
+}
+
+TEST_CASE("scene: a ray is blocked exactly when it has a closest hit")
+{
+    const Scene scene = sphere_before_quad(true);
+    Random random;
+    int blocked = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const Vec3 origin = Vec3{0, 0, 3} + 4.0 * random.unit_vector();
+        const Vec3 target = Vec3{0, 0, 3} + 1.5 * random.unit_vector();
+        const Ray ray{origin, normalized(target - origin)};
+        const double t_min = random.uniform(0, 4);
+        const double t_max = t_min + random.uniform(0, 4);
+        const bool is_blocked = scene.occluded(ray, t_min, t_max);
+        CHECK(is_blocked == scene.closest_hit(ray, t_min, t_max).has_value());
+        blocked += is_blocked ? 1 : 0;
+    }
+    CHECK(blocked > 200);
+    CHECK(blocked < 1800);
+}
