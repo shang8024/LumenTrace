@@ -30,14 +30,14 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene shapes --output shapes.ppm
+lumentrace --scene lights --integrator phong --output lights.ppm
 lumentrace --scene sphere --size 256 --output sphere.ppm
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.ppm
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--scene NAME` | Built-in scene to render: `sphere`, `shapes` or `primitives` |
+| `--scene NAME` | Built-in scene to render: `sphere`, `shapes`, `primitives` or `lights` |
 | `--output FILE` | Image file to write. PPM is the only format so far |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
@@ -46,7 +46,8 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 
 `sphere` is one white sphere on black. `shapes` is a tilted ellipsoid
 and a sphere above a square floor. `primitives` is a sphere, a cylinder
-and an ellipsoid standing on a floor.
+and an ellipsoid standing on a floor. `lights` puts two point lights over
+the same objects; render it with `--integrator phong`.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
 diffuse light and highlights from the scene's point lights. `normals`
@@ -82,7 +83,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 132 bugs on its list.
+tests catch all 135 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

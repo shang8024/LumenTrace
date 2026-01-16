@@ -63,6 +63,8 @@ TEST_CASE("render: the built-in scenes match their reference images")
     // The flat colours above cannot show a wrong normal. These can.
     CHECK_GOLDEN(render(make_scene("primitives"), NormalIntegrator{}, {.width = 64, .height = 64}),
                  "primitives-normals-64.ppm");
+    CHECK_GOLDEN(render(make_scene("lights"), PhongIntegrator{}, {.width = 64, .height = 64}),
+                 "lights-phong-64.ppm");
 }
 
 TEST_CASE("render: a ray goes through the centre of each pixel")

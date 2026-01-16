@@ -338,6 +338,9 @@ MUTATIONS = [
      'Transform::rotate_z(27)'),
     ('presets: primitives background changed by 0.02', PRESETS, '{0.08, 0.10, 0.14}',
      '{0.08, 0.12, 0.14}'),
+    ('presets: warm lamp moved by 0.2', PRESETS, '{-3.5, 5.0, 3.5}', '{-3.5, 5.2, 3.5}'),
+    ('presets: cool lamp dimmed by 0.02', PRESETS, '{0.30, 0.36, 0.48}', '{0.28, 0.36, 0.48}'),
+    ('presets: ellipsoid highlight widened', PRESETS, '.shininess = 120.0', '.shininess = 110.0'),
     ('presets: floor moved by 0.05', PRESETS, '{0.0, -1.1, -5.5}', '{0.0, -1.15, -5.5}'),
 
     ('vec3: cross product left-handed', VEC3,

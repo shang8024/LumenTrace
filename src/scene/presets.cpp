@@ -12,7 +12,7 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 3> names{"sphere", "shapes", "primitives"};
+constexpr std::array<std::string_view, 4> names{"sphere", "shapes", "primitives", "lights"};
 
 // One white sphere in front of the camera.
 Scene make_sphere_scene()
@@ -44,8 +44,15 @@ Scene make_shapes_scene()
     return scene;
 }
 
+struct PrimitiveMaterials {
+    Material floor;
+    Material sphere;
+    Material cylinder;
+    Material ellipsoid;
+};
+
 // A sphere, a cylinder and a leaning ellipsoid standing on a square floor.
-Scene make_primitives_scene()
+Scene arrange_primitives(const PrimitiveMaterials& materials)
 {
     Scene scene;
     scene.camera = Camera({0.0, 3.0, 6.0}, {0.0, -2.4, -6.2}, {0.0, 1.0, 0.0}, 40.0);
@@ -53,19 +60,57 @@ Scene make_primitives_scene()
 
     const Transform floor = Transform::from_axes({3.2, 0.0, 0.0}, {0.0, 0.0, -3.2},
                                                  {0.0, 1.0, 0.0}, {0.0, 0.0, -0.4});
-    scene.add(std::make_unique<Quad>(floor), Material{.color = {0.42, 0.42, 0.46}});
+    scene.add(std::make_unique<Quad>(floor), materials.floor);
 
-    scene.add(std::make_unique<Sphere>(Vec3{-1.3, 0.75, 0.2}, 0.75),
-              Material{.color = {0.95, 0.45, 0.20}});
+    scene.add(std::make_unique<Sphere>(Vec3{-1.3, 0.75, 0.2}, 0.75), materials.sphere);
 
     const Transform cylinder =
         Transform::translate({0.15, 0.8, -1.0}) * Transform::scale({0.6, 0.8, 0.6});
-    scene.add(std::make_unique<Cylinder>(cylinder), Material{.color = {0.35, 0.70, 0.45}});
+    scene.add(std::make_unique<Cylinder>(cylinder), materials.cylinder);
 
     const Transform ellipsoid = Transform::translate({1.35, 0.48, 0.35}) *
                                 Transform::rotate_y(-20) * Transform::rotate_z(25) *
                                 Transform::scale({0.75, 0.40, 0.45});
-    scene.add(std::make_unique<Sphere>(ellipsoid), Material{.color = {0.30, 0.60, 0.90}});
+    scene.add(std::make_unique<Sphere>(ellipsoid), materials.ellipsoid);
+    return scene;
+}
+
+// The primitives in flat colours.
+Scene make_primitives_scene()
+{
+    return arrange_primitives({
+        .floor = {.color = {0.42, 0.42, 0.46}},
+        .sphere = {.color = {0.95, 0.45, 0.20}},
+        .cylinder = {.color = {0.35, 0.70, 0.45}},
+        .ellipsoid = {.color = {0.30, 0.60, 0.90}},
+    });
+}
+
+// The primitives under a warm lamp on the left and a dim cool one on the right.
+Scene make_lights_scene()
+{
+    Scene scene = arrange_primitives({
+        .floor = {.color = {0.60, 0.60, 0.64}, .ambient = 0.10, .diffuse = 0.80},
+        .sphere = {.color = {0.95, 0.40, 0.15},
+                   .ambient = 0.10,
+                   .diffuse = 0.75,
+                   .specular = 0.50,
+                   .shininess = 60.0},
+        .cylinder = {.color = {0.30, 0.70, 0.40},
+                     .ambient = 0.10,
+                     .diffuse = 0.80,
+                     .specular = 0.20,
+                     .shininess = 15.0},
+        .ellipsoid = {.color = {0.25, 0.55, 0.95},
+                      .ambient = 0.10,
+                      .diffuse = 0.75,
+                      .specular = 0.60,
+                      .shininess = 120.0},
+    });
+    scene.lights = {
+        {.position = {-3.5, 5.0, 3.5}, .intensity = {1.00, 0.92, 0.80}},
+        {.position = {4.0, 3.0, 2.5}, .intensity = {0.30, 0.36, 0.48}},
+    };
     return scene;
 }
 
@@ -86,6 +131,9 @@ Scene make_scene(std::string_view name)
     }
     if (name == "primitives") {
         return make_primitives_scene();
+    }
+    if (name == "lights") {
+        return make_lights_scene();
     }
     throw std::invalid_argument("Unknown scene '" + std::string{name} + "'");
 }
