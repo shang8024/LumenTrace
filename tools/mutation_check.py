@@ -125,6 +125,30 @@ MUTATIONS = [
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
     ('phong: the viewer is on the far side', INTEGRATOR,
      'direct_lighting(scene, *hit, -ray.direction)', 'direct_lighting(scene, *hit, ray.direction)'),
+    ('whitted: background ignored', INTEGRATOR,
+     '''        return scene.background;
+    }
+
+    const Color shaded''',
+     '''        return Color{};
+    }
+
+    const Color shaded'''),
+    ('whitted: the viewer is on the far side', INTEGRATOR,
+     'direct_lighting(scene, *scene_hit, -ray.direction)',
+     'direct_lighting(scene, *scene_hit, ray.direction)'),
+    ('whitted: a mirror keeps its own colour in full', INTEGRATOR, 'shaded * (1.0 - mirror)',
+     'shaded'),
+    ('whitted: a mirror shows everything in full', INTEGRATOR, 'bounces_left - 1) * mirror',
+     'bounces_left - 1)'),
+    ('whitted: a mirror is a window', INTEGRATOR, 'reflect(ray.direction, hit.normal)',
+     'ray.direction'),
+    ('whitted: bounced rays start on the surface', INTEGRATOR,
+     'spawn_ray(hit.point, hit.normal, reflect(ray.direction, hit.normal))',
+     'Ray{hit.point, reflect(ray.direction, hit.normal)}'),
+    ('whitted: one bounce too many', INTEGRATOR, 'bounces_left == 0', 'bounces_left == -1'),
+    ('whitted: negative depth accepted', INTEGRATOR, 'if (max_depth < 0) {', 'if (false) {'),
+    ('whitted: depth option ignored', INTEGRATOR, '(options.max_depth)', '(5)'),
     ('normals: x and y swapped', INTEGRATOR, NORMAL_COLOR,
      '{0.5 * (normal.y + 1.0), 0.5 * (normal.x + 1.0), 0.5 * (normal.z + 1.0)}'),
     ('normals: not remapped to [0, 1]', INTEGRATOR, NORMAL_COLOR,

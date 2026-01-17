@@ -42,7 +42,7 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. PPM is the only format so far |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--integrator NAME` | Lighting method: `ambient` (default), `normals` or `phong` |
+| `--integrator NAME` | Lighting method: `ambient` (default), `normals`, `phong` or `whitted` |
 | `--help` | Shows the options |
 
 `sphere` is one white sphere on black. `shapes` is a tilted ellipsoid
@@ -52,8 +52,9 @@ the same objects; render it with `--integrator phong`.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
 diffuse light, highlights and shadows from the scene's point lights.
-`normals` shows the direction each surface faces as a colour, which makes
-mistakes in the geometry easy to see.
+`whitted` is `phong` with mirrors. `normals` shows the direction each
+surface faces as a colour, which makes mistakes in the geometry easy to
+see.
 
 The exit status is 0 on success, 1 if rendering or writing fails and 2
 if the command line is wrong. The output file is written only after
@@ -78,6 +79,9 @@ rendering succeeds.
   it.
 - The edge of a ball's shadow must lie within 0.000001 of where geometry
   puts it.
+- Mirror tests check where a flat mirror shows an object, how a mirror
+  mixes its own colour with what it shows, and how many times a ray
+  bounces between two mirrors.
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
 - The reference images in `tests/golden` must match byte for byte. They
@@ -88,7 +92,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 152 bugs on its list.
+tests catch all 161 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

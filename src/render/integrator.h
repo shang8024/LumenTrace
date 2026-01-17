@@ -41,10 +41,30 @@ public:
     Color radiance(const Scene& scene, const Ray& ray) const override;
 };
 
+// Phong shading plus mirror reflection, as in Whitted's ray tracer. A ray that
+// hits a mirror goes on to what the mirror shows.
+class WhittedIntegrator final : public Integrator {
+public:
+    // max_depth is how many mirrors in a row a ray can bounce off. The next one
+    // is shaded as if it were no mirror. Must not be negative.
+    explicit WhittedIntegrator(int max_depth);
+
+    Color radiance(const Scene& scene, const Ray& ray) const override;
+
+private:
+    int max_depth_;
+};
+
+// Settings that only some integrators use.
+struct IntegratorOptions {
+    int max_depth = 5;  // See WhittedIntegrator.
+};
+
 // The names make_integrator accepts.
 std::span<const std::string_view> integrator_names();
 
 // Throws std::invalid_argument for a name that is not in integrator_names().
-std::unique_ptr<Integrator> make_integrator(std::string_view name);
+std::unique_ptr<Integrator> make_integrator(std::string_view name,
+                                            const IntegratorOptions& options = {});
 
 }  // namespace lt

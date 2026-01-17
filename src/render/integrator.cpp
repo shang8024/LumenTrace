@@ -10,8 +10,26 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 3> names{"ambient", "normals", "phong"};
+constexpr std::array<std::string_view, 4> names{"ambient", "normals", "phong", "whitted"};
 constexpr double infinity = std::numeric_limits<double>::infinity();
+
+Color trace(const Scene& scene, const Ray& ray, int bounces_left)
+{
+    const std::optional<SceneHit> scene_hit = scene.closest_hit(ray, 0.0, infinity);
+    if (!scene_hit) {
+        return scene.background;
+    }
+
+    const Color shaded = direct_lighting(scene, *scene_hit, -ray.direction);
+    const double mirror = scene_hit->object->material.reflectivity;
+    if (mirror == 0.0 || bounces_left == 0) {
+        return shaded;
+    }
+
+    const Hit& hit = scene_hit->hit;
+    const Ray bounced = spawn_ray(hit.point, hit.normal, reflect(ray.direction, hit.normal));
+    return shaded * (1.0 - mirror) + trace(scene, bounced, bounces_left - 1) * mirror;
+}
 
 }  // namespace
 
@@ -46,12 +64,26 @@ Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
     return direct_lighting(scene, *hit, -ray.direction);
 }
 
+WhittedIntegrator::WhittedIntegrator(int max_depth)
+    : max_depth_(max_depth)
+{
+    if (max_depth < 0) {
+        throw std::invalid_argument("The mirror depth must not be negative");
+    }
+}
+
+Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray) const
+{
+    return trace(scene, ray, max_depth_);
+}
+
 std::span<const std::string_view> integrator_names()
 {
     return names;
 }
 
-std::unique_ptr<Integrator> make_integrator(std::string_view name)
+std::unique_ptr<Integrator> make_integrator(std::string_view name,
+                                            const IntegratorOptions& options)
 {
     if (name == "ambient") {
         return std::make_unique<AmbientIntegrator>();
@@ -61,6 +93,9 @@ std::unique_ptr<Integrator> make_integrator(std::string_view name)
     }
     if (name == "phong") {
         return std::make_unique<PhongIntegrator>();
+    }
+    if (name == "whitted") {
+        return std::make_unique<WhittedIntegrator>(options.max_depth);
     }
     throw std::invalid_argument("Unknown integrator '" + std::string{name} + "'");
 }

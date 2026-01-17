@@ -25,6 +25,31 @@ Scene sphere_ahead(double vertical_fov_degrees)
     return scene;
 }
 
+// Two facing mirrors, red at z = -1 and green at z = 1, each half a mirror.
+Scene facing_mirrors()
+{
+    Scene scene;
+    scene.add(std::make_unique<Quad>(Transform::translate({0, 0, -1})),
+              Material{.color = {1, 0, 0}, .reflectivity = 0.5});
+    scene.add(std::make_unique<Quad>(Transform::translate({0, 0, 1}) * Transform::rotate_y(180)),
+              Material{.color = {0, 1, 0}, .reflectivity = 0.5});
+    return scene;
+}
+
+bool same_pixels(const Image& a, const Image& b)
+{
+    for (int y = 0; y < a.height(); ++y) {
+        for (int x = 0; x < a.width(); ++x) {
+            const Color p = a.at(x, y);
+            const Color q = b.at(x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool is_lit(const Color& color)
 {
     return color.r > 0.0 || color.g > 0.0 || color.b > 0.0;
@@ -275,6 +300,91 @@ TEST_CASE("phong: a scene with mirror symmetry gives an image with mirror symmet
     }
     // The lamps are above, so the top of the sphere is brighter than the bottom.
     CHECK(image.at(16, 8).r > image.at(16, 23).r + 0.1);
+}
+
+TEST_CASE("whitted: without mirrors it is the same as phong")
+{
+    const Scene scene = make_scene("lights");
+    const RenderSettings small{.width = 24, .height = 16};
+    CHECK(same_pixels(render(scene, WhittedIntegrator{5}, small),
+                      render(scene, PhongIntegrator{}, small)));
+}
+
+TEST_CASE("whitted: a mirror shows the background once, in proportion")
+{
+    // One quarter mirror. Its own colour is 0.4 and the background's 0.2, 0.6, 1.
+    Scene scene;
+    scene.background = {0.2, 0.6, 1.0};
+    scene.add(std::make_unique<Quad>(Transform::rotate_x(-90)),
+              Material{.color = {0.4, 0.4, 0.4}, .reflectivity = 0.25});
+
+    // Both sides of the square are mirrors.
+    const WhittedIntegrator whitted(5);
+    CHECK_COLOR(whitted.radiance(scene, {{1, 1, 0}, normalized({-1, -1, 0})}), 0.35, 0.45, 0.55);
+    CHECK_COLOR(whitted.radiance(scene, {{1, -1, 0}, normalized({-1, 1, 0})}), 0.35, 0.45, 0.55);
+    CHECK_COLOR(whitted.radiance(scene, {{1, 1, 0}, {1, 0, 0}}), 0.2, 0.6, 1.0);  // Misses it.
+}
+
+TEST_CASE("whitted: a flat mirror shows things as far behind it as they are in front")
+{
+    // The mirror is the plane x = 0, and the ball's image is at x = -2.
+    Scene scene;
+    scene.background = {0, 0, 1};
+    scene.add(std::make_unique<Quad>(Transform::rotate_y(90) * Transform::scale(10.0)),
+              Material{.reflectivity = 1.0});
+    scene.add(std::make_unique<Sphere>(Vec3{2, 0, -3}, 0.3), Material{.color = {1, 0, 0}});
+
+    // Aim at the middle of the image, then just inside and just past its edge.
+    const WhittedIntegrator whitted(5);
+    const Vec3 eye{1, 0, 0};
+    const auto toward = [&](Vec3 target) { return Ray{eye, normalized(target - eye)}; };
+    CHECK_COLOR(whitted.radiance(scene, toward({-2, 0, -3})), 1, 0, 0);
+    for (const double side : {-1.0, 1.0}) {
+        CHECK_COLOR(whitted.radiance(scene, toward({-2, 0.299 * side, -3})), 1, 0, 0);
+        CHECK_COLOR(whitted.radiance(scene, toward({-2, 0.303 * side, -3})), 0, 0, 1);
+    }
+}
+
+TEST_CASE("whitted: a perfect mirror ball takes the colour of what surrounds it")
+{
+    // One bounce must be enough to get away from the ball.
+    Scene scene = sphere_ahead(60.0);
+    scene.background = {0.2, 0.4, 0.6};
+    scene.objects[0].material = {.reflectivity = 1.0};
+    const Image image = render(scene, WhittedIntegrator{1}, {.width = 64, .height = 64});
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            CHECK_COLOR(image.at(x, y), 0.2, 0.4, 0.6);
+        }
+    }
+}
+
+TEST_CASE("whitted: the depth limits the bounces between two mirrors")
+{
+    // Each mirror gives half its own colour and half of what it shows. The
+    // last one within the limit gives its own colour alone.
+    const Scene scene = facing_mirrors();
+    const Ray ray{{0, 0, 0}, {0, 0, -1}};
+    CHECK_COLOR(WhittedIntegrator{0}.radiance(scene, ray), 1, 0, 0);
+    CHECK_COLOR(WhittedIntegrator{1}.radiance(scene, ray), 0.5, 0.5, 0);
+    CHECK_COLOR(WhittedIntegrator{2}.radiance(scene, ray), 0.75, 0.25, 0);
+    CHECK_COLOR(WhittedIntegrator{3}.radiance(scene, ray), 0.625, 0.375, 0);
+    // Endless bounces would give red 1/2 + 1/8 + 1/32 + ... = 2/3.
+    CHECK_COLOR(WhittedIntegrator{64}.radiance(scene, ray), 2.0 / 3, 1.0 / 3, 0);
+
+    CHECK_THROWS_AS(WhittedIntegrator{-1}, std::invalid_argument);
+}
+
+TEST_CASE("whitted: the options set the depth")
+{
+    const Scene scene = facing_mirrors();
+    const Ray ray{{0, 0, 0}, {0, 0, -1}};
+    CHECK_COLOR(make_integrator("whitted", {.max_depth = 0})->radiance(scene, ray), 1, 0, 0);
+    CHECK_COLOR(make_integrator("whitted", {.max_depth = 2})->radiance(scene, ray), 0.75, 0.25, 0);
+    CHECK_THROWS_AS(make_integrator("whitted", {.max_depth = -1}), std::invalid_argument);
+
+    // Five bounces unless told otherwise: 1/2 + 1/8 + 1/32 red.
+    CHECK_COLOR(make_integrator("whitted")->radiance(scene, ray), 0.65625, 0.34375, 0);
 }
 
 TEST_CASE("presets: every scene renders with every integrator")
