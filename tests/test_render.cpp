@@ -244,6 +244,23 @@ TEST_CASE("phong: both sides of a flat shape can be lit")
     CHECK_COLOR(phong.radiance(scene, ray), 0.1, 0.1, 0.1);
 }
 
+TEST_CASE("phong: a shadow covers the pixels geometry predicts")
+{
+    // The ball and the lamp are straight above the camera, which looks down
+    // at the floor from a height of 1.4. The shadow's radius on the floor is
+    // 5 x 0.5 / sqrt(3^2 - 0.5^2) = 0.8452, and 1.4 units cover 100 pixels:
+    // 60.37 pixels, so 60 pixel centres a side are dark.
+    Scene scene;
+    scene.camera = Camera({0, 1.4, 0}, {0, -1, 0}, {0, 0, -1}, 90.0);
+    scene.lights = {{.position = {0, 5, 0}}};
+    scene.add(std::make_unique<Quad>(Transform::rotate_x(-90) * Transform::scale(10.0)),
+              Material{.ambient = 0.0, .diffuse = 1.0});
+    scene.add(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.5));
+    const Image image = render(scene, PhongIntegrator{}, {.width = 200, .height = 200});
+    CHECK(lit_pixels_in_row(image, 100) == 80);
+    CHECK(lit_pixels_in_column(image, 100) == 80);
+}
+
 TEST_CASE("phong: a scene with mirror symmetry gives an image with mirror symmetry")
 {
     Scene scene = sphere_ahead(60.0);

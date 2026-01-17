@@ -6,7 +6,8 @@ worked out by hand.
 
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
-lit by ambient light and point lights, or coloured by their normals.
+lit by ambient light and by point lights that cast shadows, or coloured
+by their normals.
 
 ## Build
 
@@ -50,9 +51,9 @@ and an ellipsoid standing on a floor. `lights` puts two point lights over
 the same objects; render it with `--integrator phong`.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
-diffuse light and highlights from the scene's point lights. `normals`
-shows the direction each surface faces as a colour, which makes mistakes
-in the geometry easy to see.
+diffuse light, highlights and shadows from the scene's point lights.
+`normals` shows the direction each surface faces as a colour, which makes
+mistakes in the geometry easy to see.
 
 The exit status is 0 on success, 1 if rendering or writing fails and 2
 if the command line is wrong. The output file is written only after
@@ -75,8 +76,10 @@ rendering succeeds.
 - Shading tests compare diffuse light and highlights with the Phong
   formula worked out by hand, for lamps in front of a surface and behind
   it.
-- Render tests count the pixels a sphere or a cylinder covers and compare
-  the count with the size geometry predicts.
+- The edge of a ball's shadow must lie within 0.000001 of where geometry
+  puts it.
+- Render tests count the pixels a sphere, a cylinder or a shadow covers
+  and compare the count with the size geometry predicts.
 - The reference images in `tests/golden` must match byte for byte. They
   match on all three compilers listed above.
 
@@ -85,7 +88,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 147 bugs on its list.
+tests catch all 152 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

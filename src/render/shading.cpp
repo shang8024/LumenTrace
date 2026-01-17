@@ -1,5 +1,7 @@
 #include "render/shading.h"
 
+#include "math/ray.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -24,6 +26,11 @@ Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer)
         }
 
         const Vec3 to_light = normalized(offset);
+        const Ray shadow_ray = spawn_ray(hit.hit.point, normal, to_light);
+        if (scene.occluded(shadow_ray, 0.0, length(offset))) {
+            continue;
+        }
+
         const Color diffuse = material.color * (material.diffuse * dot(normal, to_light));
 
         // The highlight is brightest where the viewer looks along the mirror

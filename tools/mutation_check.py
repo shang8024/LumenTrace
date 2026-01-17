@@ -158,6 +158,21 @@ MUTATIONS = [
     ('shading: ambient light left out', SHADING, 'Color total = ambient_lighting(scene, material);',
      'Color total;'),
 
+    ('shadow: nothing blocks a lamp', SHADING,
+     'if (scene.occluded(shadow_ray, 0.0, length(offset))) {',
+     'if (false && scene.occluded(shadow_ray, 0.0, length(offset))) {'),
+    ('shadow: things beyond the lamp block it', SHADING, 'shadow_ray, 0.0, length(offset)',
+     'shadow_ray, 0.0, 1e300'),
+    ('shadow: things below the surface block the lamp', SHADING, 'shadow_ray, 0.0, length(offset)',
+     'shadow_ray, -1e300, length(offset)'),
+    ('shadow: rays start on the surface', SHADING,
+     'spawn_ray(hit.hit.point, normal, to_light)', 'Ray{hit.hit.point, to_light}'),
+    ('shadow: a blocked lamp hides the rest', SHADING,
+     '''length(offset))) {
+            continue;''',
+     '''length(offset))) {
+            break;'''),
+
     ('shape: normal moved like a direction', SHAPE, WORLD_NORMAL,
      'normalized(object_to_world_.point_to_world(local_hit->normal) - '
      'object_to_world_.point_to_world({}))'),

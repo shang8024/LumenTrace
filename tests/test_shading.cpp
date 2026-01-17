@@ -1,8 +1,10 @@
 #include "support.h"
 
+#include "geometry/sphere.h"
 #include "render/shading.h"
 
 #include <cmath>
+#include <memory>
 #include <numbers>
 
 using namespace lt;
@@ -145,4 +147,80 @@ TEST_CASE("shading: the side the viewer sees is the side that is lit")
     CHECK_COLOR(probe.color(), 0.75, 0.75, 0.75);
     probe.scene.lights = {{.position = {0, 3, 0}}};
     CHECK_COLOR(probe.color(), 0.0, 0.0, 0.0);
+}
+
+TEST_CASE("shadow: something between the point and the lamp blocks the light")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.25};
+    probe.scene.lights = {{.position = {0, 5, 0}}};
+    CHECK_COLOR(probe.color(), 0.85, 0.85, 0.85);
+
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.5));
+    CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);  // Ambient light alone.
+
+    // Another lamp, off to the side, still gets through.
+    probe.scene.lights.push_back({.position = 5.0 * leaning(60), .intensity = {1.0, 0.0, 0.0}});
+    CHECK_COLOR(probe.color(), 0.1 + 0.25 + 0.25 * std::pow(0.5, 32.0), 0.1, 0.1);
+}
+
+TEST_CASE("shadow: things beyond the lamp or below the surface do not block it")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5};
+    probe.scene.lights = {{.position = {0, 1.4, 0}}};
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.5));
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, -2, 0}, 0.5));
+    CHECK_COLOR(probe.color(), 0.6, 0.6, 0.6);
+}
+
+TEST_CASE("shadow: a ball's shadow has the radius geometry predicts")
+{
+    // The lamp is H = 5 up and the ball's centre h = 2 up, with radius
+    // r = 0.5. The light that grazes the ball reaches the floor at
+    // H r / sqrt((H - h)^2 - r^2) = 0.845 from the middle.
+    const double radius = 5.0 * 0.5 / std::sqrt(3.0 * 3.0 - 0.5 * 0.5);
+    Probe probe;
+    probe.object.material = {.ambient = 0.0, .diffuse = 1.0};
+    probe.scene.lights = {{.position = {0, 5, 0}}};
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.5));
+
+    for (int degrees = 0; degrees < 360; degrees += 15) {
+        const double angle = degrees * std::numbers::pi / 180.0;
+        const Vec3 outward{std::cos(angle), 0.0, std::sin(angle)};
+        probe.hit.point = (radius - 1e-6) * outward;
+        CHECK_COLOR(probe.color(), 0.0, 0.0, 0.0);
+        probe.hit.point = (radius + 1e-6) * outward;
+        CHECK(probe.color().r > 0.9);
+    }
+}
+
+TEST_CASE("shadow: a closed shape keeps out the light of a lamp outside it")
+{
+    // Every point of the inner wall, seen from the centre.
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.5};
+    probe.hit.front_face = false;
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0));
+    probe.scene.lights = {{.position = {0.5, 3, 1}}};
+    for (int degrees = 0; degrees < 360; degrees += 5) {
+        probe.hit.normal = leaning(degrees);
+        probe.hit.point = probe.hit.normal;
+        probe.to_viewer = -probe.hit.normal;
+        CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);
+    }
+}
+
+TEST_CASE("shadow: the lit half of a ball is free of its own shadow")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.0, .diffuse = 1.0};
+    probe.scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0));
+    probe.scene.lights = {{.position = {0, 1000, 0}}};
+    for (int degrees = -89; degrees <= 89; ++degrees) {
+        probe.hit.normal = leaning(degrees);
+        probe.hit.point = probe.hit.normal;
+        probe.to_viewer = probe.hit.normal;
+        CHECK_NEAR(probe.color().r, std::cos(degrees * std::numbers::pi / 180.0), 2e-3);
+    }
 }
