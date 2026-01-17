@@ -66,6 +66,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     CHECK(!options.help);
     CHECK(options.scene == "sphere");
     CHECK(options.integrator == "ambient");
+    CHECK(options.max_depth == 5);
     CHECK(options.output == std::filesystem::path{"out.ppm"});
     CHECK(options.width == 512);
     CHECK(options.height == 512);
@@ -142,6 +143,18 @@ TEST_CASE("cli: an image side must be a whole number from 1 to 4096")
 
     CHECK(parse({"--scene", "sphere", "--output", "out.ppm", "--size", "1"}).width == 1);
     CHECK(parse({"--scene", "sphere", "--output", "out.ppm", "--size", "4096"}).width == 4096);
+}
+
+TEST_CASE("cli: the mirror depth must be a whole number from 0 to 64")
+{
+    for (const std::string_view depth : {"-1", "65", "two", "1.5", "3x", ""}) {
+        const std::string message =
+            usage_error({"--scene", "sphere", "--output", "out.ppm", "--max-depth", depth});
+        CHECK(contains(message, "--max-depth must be an integer from 0 to 64"));
+    }
+
+    CHECK(parse({"--scene", "sphere", "--output", "a.ppm", "--max-depth", "0"}).max_depth == 0);
+    CHECK(parse({"--scene", "sphere", "--output", "a.ppm", "--max-depth", "64"}).max_depth == 64);
 }
 
 TEST_CASE("cli: help goes to standard output and succeeds")

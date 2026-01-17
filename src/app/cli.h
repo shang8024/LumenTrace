@@ -13,6 +13,7 @@ struct Options {
     bool help = false;
     std::string scene;
     std::string integrator = "ambient";
+    int max_depth = 5;
     std::filesystem::path output;
     int width = 512;
     int height = 512;

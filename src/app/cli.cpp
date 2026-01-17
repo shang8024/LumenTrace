@@ -17,6 +17,7 @@ namespace lt {
 namespace {
 
 constexpr int max_image_side = 4096;
+constexpr int max_mirror_depth = 64;
 
 // Not called quoted: a call with a std::string would find std::quoted instead.
 std::string in_quotes(std::string_view text)
@@ -41,16 +42,21 @@ bool contains(std::span<const std::string_view> names, std::string_view name)
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
-int parse_side(std::string_view option, std::string_view text)
+int parse_integer(std::string_view option, std::string_view text, int low, int high)
 {
     int value = 0;
     const char* const end = text.data() + text.size();
     const auto [parsed_end, error] = std::from_chars(text.data(), end, value);
-    if (error != std::errc{} || parsed_end != end || value < 1 || value > max_image_side) {
-        throw UsageError(std::string{option} + " must be an integer from 1 to " +
-                         std::to_string(max_image_side));
+    if (error != std::errc{} || parsed_end != end || value < low || value > high) {
+        throw UsageError(std::string{option} + " must be an integer from " + std::to_string(low) +
+                         " to " + std::to_string(high));
     }
     return value;
+}
+
+int parse_side(std::string_view option, std::string_view text)
+{
+    return parse_integer(option, text, 1, max_image_side);
 }
 
 std::string lowercase_extension(const std::filesystem::path& path)
@@ -75,6 +81,7 @@ std::string usage()
            "  --size N            Set the width and the height to N\n"
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
            " (default ambient)\n"
+           "  --max-depth N       Mirrors in a row a ray can bounce off (default 5)\n"
            "  --help              Show this message\n";
 }
 
@@ -89,7 +96,8 @@ Options parse_options(std::span<const std::string_view> arguments)
         }
 
         const bool known = option == "--scene" || option == "--output" || option == "--width" ||
-                           option == "--height" || option == "--size" || option == "--integrator";
+                           option == "--height" || option == "--size" ||
+                           option == "--integrator" || option == "--max-depth";
         if (!known) {
             const char* const problem =
                 option.starts_with('-') ? "unknown option " : "unexpected argument ";
@@ -106,6 +114,8 @@ Options parse_options(std::span<const std::string_view> arguments)
             options.output = std::filesystem::path{std::string{value}};
         } else if (option == "--integrator") {
             options.integrator = value;
+        } else if (option == "--max-depth") {
+            options.max_depth = parse_integer(option, value, 0, max_mirror_depth);
         } else if (option == "--width") {
             options.width = parse_side(option, value);
         } else if (option == "--height") {
@@ -155,7 +165,8 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
         }
 
         const Scene scene = make_scene(options.scene);
-        const std::unique_ptr<Integrator> integrator = make_integrator(options.integrator);
+        const std::unique_ptr<Integrator> integrator =
+            make_integrator(options.integrator, {.max_depth = options.max_depth});
         err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "
             << options.height << " to " << options.output.string() << '\n';
 
