@@ -107,9 +107,10 @@ python tools/mutation_check.py
 | Folder | Contents |
 | --- | --- |
 | `src/math` | Vectors, colours, rays and affine transforms |
+| `src/image` | The image buffer |
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, lights, materials, the scene and the built-in scenes |
-| `src/render` | The image buffer, shading, the integrators and the render loop |
+| `src/render` | Shading, the integrators and the render loop |
 | `src/io` | Image files |
 | `src/app` | The command line |
 | `tests` | Unit tests, a small test harness and the reference images |

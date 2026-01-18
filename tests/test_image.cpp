@@ -1,7 +1,7 @@
 #include "support.h"
 
+#include "image/image.h"
 #include "io/ppm.h"
-#include "render/image.h"
 
 #include <filesystem>
 #include <limits>

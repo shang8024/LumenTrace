@@ -2,10 +2,10 @@
 
 #include "check.h"
 
+#include "image/image.h"
 #include "io/ppm.h"
 #include "math/color.h"
 #include "math/vec3.h"
-#include "render/image.h"
 
 #include <algorithm>
 #include <cmath>
