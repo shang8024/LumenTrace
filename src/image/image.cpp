@@ -1,5 +1,7 @@
 #include "image/image.h"
 
+#include "image/srgb.h"
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -14,6 +16,25 @@ unsigned char to_byte(double value)
         return 0;
     }
     return static_cast<unsigned char>(std::lround(255.0 * std::clamp(value, 0.0, 1.0)));
+}
+
+// Put every channel through a curve and then into a byte.
+template <typename Curve>
+std::vector<unsigned char> to_bytes(const Image& image, Curve curve)
+{
+    std::vector<unsigned char> bytes;
+    bytes.reserve(static_cast<std::size_t>(image.width()) *
+                  static_cast<std::size_t>(image.height()) * 3);
+
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const Color& color = image.at(x, y);
+            bytes.insert(bytes.end(), {to_byte(curve(color.r)), to_byte(curve(color.g)),
+                                       to_byte(curve(color.b))});
+        }
+    }
+
+    return bytes;
 }
 
 std::size_t pixel_count(int width, int height)
@@ -50,18 +71,12 @@ const Color& Image::at(int x, int y) const
 
 std::vector<unsigned char> to_rgb8(const Image& image)
 {
-    std::vector<unsigned char> bytes;
-    bytes.reserve(static_cast<std::size_t>(image.width()) *
-                  static_cast<std::size_t>(image.height()) * 3);
+    return to_bytes(image, [](double value) { return value; });
+}
 
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const Color& color = image.at(x, y);
-            bytes.insert(bytes.end(), {to_byte(color.r), to_byte(color.g), to_byte(color.b)});
-        }
-    }
-
-    return bytes;
+std::vector<unsigned char> to_srgb8(const Image& image)
+{
+    return to_bytes(image, linear_to_srgb);
 }
 
 std::size_t count_non_finite(const Image& image)

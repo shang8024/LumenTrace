@@ -1,6 +1,7 @@
 #include "support.h"
 
 #include "image/image.h"
+#include "image/srgb.h"
 #include "io/ppm.h"
 
 #include <filesystem>
@@ -60,6 +61,44 @@ TEST_CASE("image: channels are clamped and rounded to bytes")
 
     const std::vector<unsigned char> expected{0, 0, 64, 128, 255, 255, 0, 0, 0};
     CHECK(to_rgb8(image) == expected);
+}
+
+TEST_CASE("srgb: the curve goes through the standard's values")
+{
+    CHECK_NEAR(linear_to_srgb(0.0), 0.0, 0.0);
+    CHECK_NEAR(linear_to_srgb(0.001), 0.01292, 1e-15);
+    CHECK_NEAR(linear_to_srgb(0.18), 0.461356, 1e-6);
+    CHECK_NEAR(linear_to_srgb(0.5), 0.735357, 1e-6);
+    CHECK_NEAR(linear_to_srgb(1.0), 1.0, 1e-15);
+
+    // Where the straight piece meets the curve there is no visible jump.
+    CHECK_NEAR(linear_to_srgb(0.0031308), linear_to_srgb(0.0031309), 2e-6);
+    CHECK_NEAR(srgb_to_linear(0.04045), srgb_to_linear(0.04046), 2e-6);
+}
+
+TEST_CASE("srgb: every byte survives the way to linear light and back")
+{
+    double previous = -1.0;
+    for (int byte = 0; byte <= 255; ++byte) {
+        const double linear = srgb_to_linear(byte / 255.0);
+        CHECK(linear > previous);
+        CHECK_NEAR(255.0 * linear_to_srgb(linear), byte, 1e-4);
+        previous = linear;
+    }
+    CHECK_NEAR(srgb_to_linear(0.0), 0.0, 0.0);
+    CHECK_NEAR(srgb_to_linear(1.0), 1.0, 1e-15);
+}
+
+TEST_CASE("image: sRGB bytes are on the curve, clamped and rounded")
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    Image image(3, 1);
+    image.at(0, 0) = {-0.5, 0.001, 0.18};
+    image.at(1, 0) = {0.5, 1.0, 2.0};
+    image.at(2, 0) = {nan, test::infinity, -test::infinity};
+
+    const std::vector<unsigned char> expected{0, 3, 118, 188, 255, 255, 0, 0, 0};
+    CHECK(to_srgb8(image) == expected);
 }
 
 TEST_CASE("image: pixels without a finite value are counted")

@@ -31,6 +31,10 @@ private:
 // scaled to 0..255 with no tone curve. A NaN or infinite channel becomes 0.
 std::vector<unsigned char> to_rgb8(const Image& image);
 
+// The same, with each channel on the sRGB curve that screens and most image
+// files use.
+std::vector<unsigned char> to_srgb8(const Image& image);
+
 // The number of pixels that have a NaN or infinite channel.
 std::size_t count_non_finite(const Image& image);
 

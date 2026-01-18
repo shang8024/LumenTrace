@@ -32,6 +32,7 @@ CYLINDER = 'src/geometry/cylinder.cpp'
 TRANSFORM = 'src/math/transform.cpp'
 SCENE = 'src/scene/scene.cpp'
 IMAGE = 'src/image/image.cpp'
+SRGB = 'src/image/srgb.cpp'
 PPM = 'src/io/ppm.cpp'
 CLI = 'src/app/cli.cpp'
 PRESETS = 'src/scene/presets.cpp'
@@ -318,6 +319,17 @@ MUTATIONS = [
      'if (width < 0 || height < 0) {'),
     ('image: non-finite pixels not counted', IMAGE, 'if (!is_finite(image.at(x, y))) {',
      'if (false) {'),
+
+    ('image: sRGB bytes hold linear values', IMAGE, 'return to_bytes(image, linear_to_srgb);',
+     'return to_bytes(image, [](double value) { return value; });'),
+
+    ('srgb: no straight piece on the way out', SRGB, 'if (linear <= 0.0031308) {', 'if (false) {'),
+    ('srgb: no straight piece on the way back', SRGB, 'if (encoded <= 0.04045) {', 'if (false) {'),
+    ('srgb: straight piece too long', SRGB, 'linear <= 0.0031308', 'linear <= 0.04045'),
+    ('srgb: plain power on the way out', SRGB, '1.055 * std::pow(linear, 1.0 / 2.4) - 0.055',
+     'std::pow(linear, 1.0 / 2.2)'),
+    ('srgb: plain power on the way back', SRGB, 'std::pow((encoded + 0.055) / 1.055, 2.4)',
+     'std::pow(encoded, 2.2)'),
 
     ('ppm: height written before width', PPM, "image.width() << ' ' << image.height()",
      "image.height() << ' ' << image.width()"),

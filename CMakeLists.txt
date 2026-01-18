@@ -35,6 +35,7 @@ add_library(lumentrace_core STATIC
     src/geometry/shape.cpp
     src/geometry/sphere.cpp
     src/image/image.cpp
+    src/image/srgb.cpp
     src/io/ppm.cpp
     src/math/transform.cpp
     src/render/integrator.cpp
