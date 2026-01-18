@@ -11,7 +11,7 @@ be mirrors.
 
 ## Build
 
-Install CMake 3.20 or later and a C++20 compiler. The project is built
+Install CMake 3.24 or later and a C++20 compiler. The project is built
 and tested with Visual Studio 2022 (MSVC 19.39), MinGW-w64 GCC 14 and
 GCC 11 on Linux.
 
@@ -24,6 +24,10 @@ ctest --test-dir build -C Release --output-on-failure
 With Visual Studio the program is `build/Release/lumentrace.exe`. With
 Ninja or Make, add `-DCMAKE_BUILD_TYPE=Release` to the first command.
 The program is then `build/lumentrace`.
+
+The first command downloads [libpng](http://www.libpng.org/pub/png/libpng.html)
+and [zlib](https://zlib.net), which it needs to read and write PNG files,
+and checks that they are the expected files.
 
 Add `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` to the first command to stop
 the build on any compiler warning.
@@ -96,7 +100,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 176 bugs on its list.
+tests catch all 186 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -111,10 +115,11 @@ python tools/mutation_check.py
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, lights, materials, the scene and the built-in scenes |
 | `src/render` | Shading, the integrators and the render loop |
-| `src/io` | Image files |
+| `src/io` | Image files: PNG and PPM |
 | `src/app` | The command line |
 | `tests` | Unit tests, a small test harness and the reference images |
 | `tools` | The mutation check |
+| `cmake` | The libraries the build downloads |
 
 Everything except `main` is in the library `lumentrace_core`, so the
 tests link the same code the program runs. A folder uses only the

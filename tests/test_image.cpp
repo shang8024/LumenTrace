@@ -2,9 +2,12 @@
 
 #include "image/image.h"
 #include "image/srgb.h"
+#include "io/files.h"
+#include "io/png.h"
 #include "io/ppm.h"
 
 #include <filesystem>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -17,16 +20,33 @@ namespace {
 
 // Whether reading a file with these contents fails with a runtime_error
 // that names the file.
-bool read_is_rejected(std::string_view name, const std::string& contents)
+bool is_rejected(Image (*read)(const std::filesystem::path&), std::string_view name,
+                 const std::string& contents)
 {
     const std::filesystem::path path = test::output_path(name);
     test::write_file(path, contents);
     try {
-        static_cast<void>(read_ppm(path));
+        static_cast<void>(read(path));
     } catch (const std::runtime_error& error) {
         return std::string_view{error.what()}.find(name) != std::string_view::npos;
     }
     return false;
+}
+
+// A PNG file of 2 x 2 pixels with an alpha channel, made by another program.
+// The top row is red and a darker green. The bottom row is a blue that is
+// fully transparent and white.
+std::string small_png()
+{
+    const unsigned char bytes[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72,
+        0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x1d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x12,
+        0x00, 0xed, 0xff, 0x00, 0xff, 0x00, 0x00, 0xff, 0x00, 0x80, 0x00, 0xff, 0x00, 0x00, 0x00,
+        0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0x3e, 0xd9, 0x08, 0x79, 0x4d, 0x7f, 0x40, 0x77, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+    return {std::begin(bytes), std::end(bytes)};
 }
 
 }  // namespace
@@ -111,6 +131,28 @@ TEST_CASE("image: pixels without a finite value are counted")
     CHECK(count_non_finite(image) == 2);
 }
 
+TEST_CASE("files: bytes are kept as they are")
+{
+    const std::string bytes{"one\r\ntwo\n\0\x1a\xff", 12};
+    const std::filesystem::path path = test::output_path("bytes.bin");
+    write_file(path, bytes);
+    CHECK(read_file(path) == bytes);
+    write_file(path, "");
+    CHECK(read_file(path).empty());
+}
+
+TEST_CASE("files: a file that cannot be opened is an error")
+{
+    const std::filesystem::path missing = test::output_path("no-such-folder") / "file.bin";
+    CHECK_THROWS_AS(read_file(missing), std::runtime_error);
+    try {
+        write_file(missing, "bytes");
+        CHECK(false);
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string_view{error.what()}.starts_with("could not open "));
+    }
+}
+
 TEST_CASE("ppm: a written image reads back the same")
 {
     Image image(3, 2);
@@ -149,13 +191,13 @@ TEST_CASE("ppm: header comments and any white space are accepted")
 
 TEST_CASE("ppm: files that are not 8-bit binary PPM are rejected")
 {
-    CHECK(read_is_rejected("empty.ppm", ""));
-    CHECK(read_is_rejected("text.ppm", "P3\n1 1\n255\n0 0 0\n"));
-    CHECK(read_is_rejected("no-size.ppm", "P6\nwide 2\n255\nabcdef"));
-    CHECK(read_is_rejected("zero-width.ppm", "P6\n0 1\n255\n"));
-    CHECK(read_is_rejected("deep.ppm", "P6\n1 1\n65535\nabcdef"));
-    CHECK(read_is_rejected("short.ppm", "P6\n2 2\n255\nabc"));
-    CHECK(read_is_rejected("no-pixels.ppm", "P6\n1 1\n255"));
+    CHECK(is_rejected(read_ppm, "empty.ppm", ""));
+    CHECK(is_rejected(read_ppm, "text.ppm", "P3\n1 1\n255\n0 0 0\n"));
+    CHECK(is_rejected(read_ppm, "no-size.ppm", "P6\nwide 2\n255\nabcdef"));
+    CHECK(is_rejected(read_ppm, "zero-width.ppm", "P6\n0 1\n255\n"));
+    CHECK(is_rejected(read_ppm, "deep.ppm", "P6\n1 1\n65535\nabcdef"));
+    CHECK(is_rejected(read_ppm, "short.ppm", "P6\n2 2\n255\nabc"));
+    CHECK(is_rejected(read_ppm, "no-pixels.ppm", "P6\n1 1\n255"));
 }
 
 TEST_CASE("ppm: a file that cannot be opened is an error")
@@ -163,5 +205,76 @@ TEST_CASE("ppm: a file that cannot be opened is an error")
     const std::filesystem::path missing = test::output_path("no-such-folder") / "image.ppm";
     CHECK_THROWS_AS(read_ppm(missing), std::runtime_error);
     CHECK_THROWS_AS(write_ppm(missing, Image(1, 1)), std::runtime_error);
+    CHECK(!std::filesystem::exists(missing));
+}
+
+TEST_CASE("png: a written image reads back the same")
+{
+    // Every byte value in every channel, in a different order in each.
+    Image image(32, 8);
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const int i = y * image.width() + x;
+            const auto linear = [](int byte) { return srgb_to_linear((byte % 256) / 255.0); };
+            image.at(x, y) = {linear(i), linear(255 - i), linear(i + 100)};
+        }
+    }
+
+    const std::filesystem::path path = test::output_path("round-trip.png");
+    write_png(path, image);
+    const Image loaded = read_png(path);
+    REQUIRE(loaded.width() == 32);
+    REQUIRE(loaded.height() == 8);
+    CHECK(to_srgb8(loaded) == to_srgb8(image));
+    CHECK_NEAR(loaded.at(0, 0).b, image.at(0, 0).b, 1e-15);
+}
+
+TEST_CASE("png: a written file says what is in it")
+{
+    const std::filesystem::path path = test::output_path("header.png");
+    write_png(path, Image(300, 2));
+    const std::string bytes = test::read_file(path);
+    CHECK(bytes.starts_with("\x89PNG\r\n\x1a\n"));
+
+    // The first chunk: 300 x 2 pixels, 8 bits per channel, red green and blue.
+    const std::string header{"\0\0\0\x0dIHDR\0\0\x01\x2c\0\0\0\x02\x08\x02", 18};
+    REQUIRE(bytes.size() > 26);
+    CHECK(bytes.substr(8, 18) == header);
+    CHECK(bytes.find("sRGB") != std::string::npos);
+}
+
+TEST_CASE("png: a file from another program is read as linear light")
+{
+    const std::filesystem::path path = test::output_path("by-hand.png");
+    test::write_file(path, small_png());
+    const Image image = read_png(path);
+    REQUIRE(image.width() == 2);
+    REQUIRE(image.height() == 2);
+    CHECK_COLOR(image.at(0, 0), 1, 0, 0);
+    CHECK_COLOR(image.at(1, 0), 0, srgb_to_linear(128 / 255.0), 0);
+    CHECK_COLOR(image.at(0, 1), 0, 0, 0);
+    CHECK_COLOR(image.at(1, 1), 1, 1, 1);
+}
+
+TEST_CASE("png: files that are not whole PNG files are rejected")
+{
+    const std::string whole = small_png();
+    CHECK(!is_rejected(read_png, "whole.png", whole));
+
+    CHECK(is_rejected(read_png, "empty.png", ""));
+    CHECK(is_rejected(read_png, "text.png", "not an image"));
+    CHECK(is_rejected(read_png, "signature-only.png", whole.substr(0, 8)));
+    CHECK(is_rejected(read_png, "short.png", whole.substr(0, 60)));
+
+    std::string damaged = whole;
+    damaged[50] ^= 1;  // In the pixel data, so its checksum is wrong.
+    CHECK(is_rejected(read_png, "damaged.png", damaged));
+}
+
+TEST_CASE("png: a file that cannot be opened is an error")
+{
+    const std::filesystem::path missing = test::output_path("no-such-folder") / "image.png";
+    CHECK_THROWS_AS(read_png(missing), std::runtime_error);
+    CHECK_THROWS_AS(write_png(missing, Image(1, 1)), std::runtime_error);
     CHECK(!std::filesystem::exists(missing));
 }

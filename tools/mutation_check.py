@@ -34,6 +34,8 @@ SCENE = 'src/scene/scene.cpp'
 IMAGE = 'src/image/image.cpp'
 SRGB = 'src/image/srgb.cpp'
 PPM = 'src/io/ppm.cpp'
+PNG = 'src/io/png.cpp'
+FILES = 'src/io/files.cpp'
 CLI = 'src/app/cli.cpp'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
@@ -331,8 +333,9 @@ MUTATIONS = [
     ('srgb: plain power on the way back', SRGB, 'std::pow((encoded + 0.055) / 1.055, 2.4)',
      'std::pow(encoded, 2.2)'),
 
-    ('ppm: height written before width', PPM, "image.width() << ' ' << image.height()",
-     "image.height() << ' ' << image.width()"),
+    ('ppm: height written before width', PPM, """std::to_string(image.width()) + ' ' +
+                       std::to_string(image.height())""",
+     "std::to_string(image.height()) + ' ' + std::to_string(image.width())"),
     ('ppm: 16-bit files accepted', PPM, 'if (max_value != 255) {', 'if (false) {'),
     ('ppm: short pixel data accepted', PPM, 'if (pixels.size() < pixel_count * 3) {',
      'if (false) {'),
@@ -341,6 +344,30 @@ MUTATIONS = [
      'pixels[offset + index] / 255.0'),
     ('ppm: magic number not checked', PPM, 'if (header.next_field() != "P6") {',
      'if (header.next_field().empty()) {'),
+
+    ('png: linear bytes written', PNG, 'pixels = to_srgb8(image);', 'pixels = to_rgb8(image);'),
+    ('png: bytes read as linear', PNG, 'srgb_to_linear(static_cast<double>(i) / 255.0)',
+     'static_cast<double>(i) / 255.0'),
+    ('png: red and blue swapped in what is read', PNG,
+     '''    png.format = PNG_FORMAT_RGB;
+    std::vector<unsigned char> pixels(''',
+     '''    png.format = PNG_FORMAT_BGR;
+    std::vector<unsigned char> pixels('''),
+    ('png: read upside down', PNG, '&black, pixels.data(), 0,',
+     '&black, pixels.data(), -static_cast<png_int_32>(png.width * 3),'),
+    ('png: transparent parts are white', PNG, 'black{0, 0, 0}', 'black{255, 255, 255}'),
+    ('png: pixel data errors ignored', PNG,
+     'if (!png_image_finish_read(&png, &black, pixels.data(), 0, nullptr)) {',
+     'if (!png_image_finish_read(&png, &black, pixels.data(), 0, nullptr) && false) {'),
+    ('png: errors do not name the file', PNG, 'path.string() + ": " + message', 'message'),
+
+    ('files: failure to open a file for writing ignored', FILES, '''    if (!output) {
+        throw std::runtime_error("could not open ''',
+     '''    if (false) {
+        throw std::runtime_error("could not open '''),
+    ('files: missing files read as empty', FILES, 'if (!input) {', 'if (false) {'),
+    ('files: line ends translated in what is written', FILES,
+     'std::ofstream output(path, std::ios::binary);', 'std::ofstream output(path);'),
 
     ('cli: --size sets the width only', CLI,
      'options.width = options.height = parse_side(option, value);',
@@ -486,7 +513,7 @@ def main():
     if args.work.exists():
         shutil.rmtree(args.work)
     tree.mkdir(parents=True)
-    for name in ('src', 'tests'):
+    for name in ('cmake', 'src', 'tests'):
         shutil.copytree(REPO / name, tree / name)
     shutil.copy(REPO / 'CMakeLists.txt', tree)
 

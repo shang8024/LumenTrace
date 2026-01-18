@@ -1,9 +1,11 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.24)
 
-project(LumenTrace VERSION 0.1.0 LANGUAGES CXX)
+project(LumenTrace VERSION 0.1.0 LANGUAGES C CXX)
 
 option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+include(cmake/dependencies.cmake)
 
 # Give one of the project's own targets its language level and warnings.
 function(lumentrace_set_defaults target)
@@ -36,6 +38,8 @@ add_library(lumentrace_core STATIC
     src/geometry/sphere.cpp
     src/image/image.cpp
     src/image/srgb.cpp
+    src/io/files.cpp
+    src/io/png.cpp
     src/io/ppm.cpp
     src/math/transform.cpp
     src/render/integrator.cpp
@@ -46,6 +50,7 @@ add_library(lumentrace_core STATIC
     src/scene/scene.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
+target_link_libraries(lumentrace_core PRIVATE png_static)
 lumentrace_set_defaults(lumentrace_core)
 
 add_executable(lumentrace src/app/main.cpp)

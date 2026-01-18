@@ -1,12 +1,13 @@
 #include "io/ppm.h"
 
+#include "io/files.h"
+
 #include <charconv>
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace lt {
 namespace {
@@ -113,30 +114,16 @@ Image parse_ppm(std::string_view data)
 
 void write_ppm(const std::filesystem::path& path, const Image& image)
 {
-    std::ofstream output(path, std::ios::binary);
-    if (!output) {
-        throw std::runtime_error("could not open " + path.string() + " for writing");
-    }
-
     const std::vector<unsigned char> bytes = to_rgb8(image);
-    output << "P6\n" << image.width() << ' ' << image.height() << "\n255\n";
-    output.write(reinterpret_cast<const char*>(bytes.data()),
-                 static_cast<std::streamsize>(bytes.size()));
-    output.close();
-
-    if (!output) {
-        throw std::runtime_error("could not write " + path.string());
-    }
+    std::string file = "P6\n" + std::to_string(image.width()) + ' ' +
+                       std::to_string(image.height()) + "\n255\n";
+    file.append(bytes.begin(), bytes.end());
+    write_file(path, file);
 }
 
 Image read_ppm(const std::filesystem::path& path)
 {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        throw std::runtime_error("could not open " + path.string() + " for reading");
-    }
-
-    const std::string data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    const std::string data = read_file(path);
     try {
         return parse_ppm(data);
     } catch (const std::runtime_error& error) {
