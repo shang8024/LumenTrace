@@ -12,7 +12,8 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 4> names{"sphere", "shapes", "primitives", "lights"};
+constexpr std::array<std::string_view, 5> names{"sphere", "shapes", "primitives", "lights",
+                                                "mirror"};
 
 // One white sphere in front of the camera.
 Scene make_sphere_scene()
@@ -114,6 +115,40 @@ Scene make_lights_scene()
     return scene;
 }
 
+// The primitives on a floor that is part mirror, with a mirror ball.
+Scene make_mirror_scene()
+{
+    Scene scene = arrange_primitives({
+        .floor = {.color = {0.35, 0.36, 0.40},
+                  .ambient = 0.10,
+                  .diffuse = 0.80,
+                  .reflectivity = 0.40},
+        .sphere = {.color = {0.95, 0.75, 0.40},
+                   .ambient = 0.10,
+                   .diffuse = 0.60,
+                   .specular = 0.90,
+                   .shininess = 250.0,
+                   .reflectivity = 0.70},
+        .cylinder = {.color = {0.85, 0.25, 0.15},
+                     .ambient = 0.10,
+                     .diffuse = 0.85,
+                     .specular = 0.25,
+                     .shininess = 20.0},
+        .ellipsoid = {.color = {0.15, 0.45, 0.85},
+                      .ambient = 0.10,
+                      .diffuse = 0.80,
+                      .specular = 0.70,
+                      .shininess = 120.0,
+                      .reflectivity = 0.15},
+    });
+    scene.background = {0.35, 0.50, 0.70};
+    scene.lights = {
+        {.position = {-3.5, 5.0, 3.5}, .intensity = {0.85, 0.80, 0.72}},
+        {.position = {4.0, 3.0, 2.5}, .intensity = {0.30, 0.34, 0.42}},
+    };
+    return scene;
+}
+
 }  // namespace
 
 std::span<const std::string_view> scene_names()
@@ -134,6 +169,9 @@ Scene make_scene(std::string_view name)
     }
     if (name == "lights") {
         return make_lights_scene();
+    }
+    if (name == "mirror") {
+        return make_mirror_scene();
     }
     throw std::invalid_argument("Unknown scene '" + std::string{name} + "'");
 }

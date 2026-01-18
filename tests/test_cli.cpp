@@ -214,6 +214,25 @@ TEST_CASE("cli: the size and the integrator reach the renderer")
     CHECK(bytes[center + 2] == 255);
 }
 
+TEST_CASE("cli: the mirror depth reaches the integrator")
+{
+    const auto rendered = [](std::string_view integrator, std::string_view depth) {
+        const std::filesystem::path image = test::output_path("cli-depth.ppm");
+        std::filesystem::remove(image);
+        const RunResult result =
+            run_cli({"--scene", "mirror", "--size", "16", "--integrator", integrator,
+                     "--max-depth", depth, "--output", image.string()});
+        CHECK(result.status == 0);
+        return test::read_file(image);
+    };
+
+    // Without any bounces the mirrors are gone.
+    const std::string no_mirrors = rendered("phong", "5");
+    CHECK(!no_mirrors.empty());
+    CHECK(rendered("whitted", "0") == no_mirrors);
+    CHECK(rendered("whitted", "1") != no_mirrors);
+}
+
 TEST_CASE("cli: a missing output folder is reported before rendering")
 {
     const std::filesystem::path folder = test::output_path("no-such-folder");

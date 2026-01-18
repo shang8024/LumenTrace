@@ -90,6 +90,8 @@ TEST_CASE("render: the built-in scenes match their reference images")
                  "primitives-normals-64.ppm");
     CHECK_GOLDEN(render(make_scene("lights"), PhongIntegrator{}, {.width = 64, .height = 64}),
                  "lights-phong-64.ppm");
+    CHECK_GOLDEN(render(make_scene("mirror"), WhittedIntegrator{5}, {.width = 64, .height = 64}),
+                 "mirror-whitted-64.ppm");
 }
 
 TEST_CASE("render: a ray goes through the centre of each pixel")
