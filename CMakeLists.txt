@@ -42,6 +42,7 @@ add_library(lumentrace_core STATIC
     src/io/image_file.cpp
     src/io/png.cpp
     src/io/ppm.cpp
+    src/io/scene_file.cpp
     src/math/transform.cpp
     src/render/integrator.cpp
     src/render/renderer.cpp
@@ -51,7 +52,7 @@ add_library(lumentrace_core STATIC
     src/scene/scene.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
-target_link_libraries(lumentrace_core PRIVATE png_static)
+target_link_libraries(lumentrace_core PRIVATE nlohmann_json::nlohmann_json png_static)
 lumentrace_set_defaults(lumentrace_core)
 
 add_executable(lumentrace src/app/main.cpp)
@@ -68,6 +69,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_math.cpp
         tests/test_render.cpp
+        tests/test_scene_file.cpp
         tests/test_shading.cpp
         tests/test_shapes.cpp
     )

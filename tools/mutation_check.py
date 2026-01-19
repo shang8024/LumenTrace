@@ -37,6 +37,7 @@ PPM = 'src/io/ppm.cpp'
 PNG = 'src/io/png.cpp'
 FILES = 'src/io/files.cpp'
 IMAGE_FILE = 'src/io/image_file.cpp'
+SCENE_FILE = 'src/io/scene_file.cpp'
 CLI = 'src/app/cli.cpp'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
@@ -378,6 +379,82 @@ MUTATIONS = [
      'write_ppm(path, image)'),
     ('image file: unknown format ignored', IMAGE_FILE,
      'throw std::runtime_error(path.string() + ": unsupported image format");', ''),
+
+    ('scene file: camera looks along its target', SCENE_FILE, 'target - position, up',
+     'target, up'),
+    ('scene file: up ignored', SCENE_FILE, 'up ? up->vector() : Vec3{0.0, 1.0, 0.0}',
+     'Vec3{0.0, 1.0, 0.0}'),
+    ('scene file: background ignored', SCENE_FILE, 'scene.background = background->color();',
+     'background->color();'),
+    ('scene file: ambient light ignored', SCENE_FILE,
+     'scene.ambient_light = ambient_light->color();',
+     'ambient_light->color();'),
+    ('scene file: light colour ignored', SCENE_FILE, 'light.intensity = intensity->color();',
+     'intensity->color();'),
+    ('scene file: shininess ignored', SCENE_FILE, 'material.shininess = shininess', 'shininess'),
+    ('scene file: reflectivity ignored', SCENE_FILE, 'material.reflectivity = reflectivity',
+     'reflectivity'),
+    ('scene file: ambient share ignored', SCENE_FILE, 'material.ambient = ambient', 'ambient'),
+    ('scene file: diffuse and specular swapped', SCENE_FILE, 'material.diffuse = diffuse',
+     'material.specular = diffuse'),
+    ('scene file: negative colours accepted', SCENE_FILE,
+     ' || std::min({coordinate(0), coordinate(1), coordinate(2)}) < 0.0',
+     ''),
+    ('scene file: negative shares accepted', SCENE_FILE,
+     '''number() < 0.0) {
+            fail("expected a number that is''',
+     '''number() < -9e9) {
+            fail("expected a number that is'''),
+    ('scene file: shares above 1 accepted', SCENE_FILE, ' || number() > 1.0', ''),
+    ('scene file: unknown keys accepted', SCENE_FILE,
+     'if (std::find(keys.begin(), keys.end(), key) == keys.end()) {',
+     'if (false) {'),
+    ('scene file: steps apply in reverse order', SCENE_FILE, 'read_transform_step(step) * total',
+     'total * read_transform_step(step)'),
+    ('scene file: several keys in a step accepted', SCENE_FILE, 'node.members().size() != 1',
+     'node.members().empty()'),
+    ('scene file: rotate_x turns about y', SCENE_FILE, 'Transform::rotate_x(degrees->number())',
+     'Transform::rotate_y(degrees->number())'),
+    ('scene file: rotate_y turns about z', SCENE_FILE, 'Transform::rotate_y(degrees->number())',
+     'Transform::rotate_z(degrees->number())'),
+    ('scene file: rotate_z turns about x', SCENE_FILE, 'Transform::rotate_z(degrees->number())',
+     'Transform::rotate_x(degrees->number())'),
+    ('scene file: any number of axes accepted', SCENE_FILE, 'if (axis.size() != 3) {',
+     'if (axis.size() < 2) {'),
+    ('scene file: transform ignored', SCENE_FILE, 'steps ? read_transform(*steps) : Transform{}',
+     'Transform{}'),
+    ('scene file: any version accepted', SCENE_FILE, 'version.number() != 1.0',
+     'version.number() == 0.0'),
+    ('scene file: any light accepted', SCENE_FILE, 'if (type.text() != "point") {',
+     'if (type.text().empty()) {'),
+    ('scene file: unknown material accepted', SCENE_FILE, 'name.fail("there is no material',
+     '(void)("there is no material'),
+    ('scene file: cylinder loads as a sphere', SCENE_FILE, 'std::make_unique<Cylinder>(placement)',
+     'std::make_unique<Sphere>(placement)'),
+    ('scene file: places leave out the parent', SCENE_FILE,
+     'return place_.empty() ? key : place_ + "." + key;',
+     'return key;'),
+    ('scene file: places leave out the index', SCENE_FILE,
+     'place_ + "[" + std::to_string(i) + "]"',
+     'place_'),
+    ('scene file: vectors of other lengths accepted', SCENE_FILE, 'value_->size() == 3 &&',
+     'value_->size() >= 1 &&'),
+    ('scene file: impossible values lose their place', SCENE_FILE,
+     '''        node.fail(error.what());
+    }
+}
+
+Camera''',
+     '''        throw std::runtime_error(error.what());
+    }
+}
+
+Camera'''),
+    ('scene file: errors do not name the file', SCENE_FILE,
+     'throw std::runtime_error(path.string() + ": " + error.what());',
+     'throw std::runtime_error(error.what());'),
+    ('scene file: JSON errors start with a code', SCENE_FILE, 'message.substr(code_end + 2)',
+     'message'),
 
     ('cli: --size sets the width only', CLI,
      'options.width = options.height = parse_side(option, value);',

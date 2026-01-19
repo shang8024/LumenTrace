@@ -25,9 +25,10 @@ With Visual Studio the program is `build/Release/lumentrace.exe`. With
 Ninja or Make, add `-DCMAKE_BUILD_TYPE=Release` to the first command.
 The program is then `build/lumentrace`.
 
-The first command downloads [libpng](http://www.libpng.org/pub/png/libpng.html)
-and [zlib](https://zlib.net), which it needs to read and write PNG files,
-and checks that they are the expected files.
+The first command downloads three libraries and checks that they are the
+expected files: [libpng](http://www.libpng.org/pub/png/libpng.html) and
+[zlib](https://zlib.net) for PNG files, and
+[JSON for Modern C++](https://github.com/nlohmann/json) for scene files.
 
 Add `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` to the first command to stop
 the build on any compiler warning.
@@ -102,7 +103,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 190 bugs on its list.
+tests catch all 220 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
