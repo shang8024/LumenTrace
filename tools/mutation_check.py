@@ -39,6 +39,7 @@ FILES = 'src/io/files.cpp'
 IMAGE_FILE = 'src/io/image_file.cpp'
 SCENE_FILE = 'src/io/scene_file.cpp'
 CLI = 'src/app/cli.cpp'
+CLI_HEADER = 'src/app/cli.h'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
 RAY = 'src/math/ray.h'
@@ -497,6 +498,8 @@ Camera'''),
             return options;''',
      '''            options.help = true;
             continue;'''),
+    ('cli: flat colours by default', CLI_HEADER, 'std::string integrator = "whitted";',
+     'std::string integrator = "ambient";'),
     ('cli: --integrator ignored', CLI, 'options.integrator = value;',
      'static_cast<void>(value);'),
     ('cli: height option not passed to the renderer', CLI,

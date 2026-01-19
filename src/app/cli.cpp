@@ -83,7 +83,7 @@ std::string usage()
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
-           " (default ambient)\n"
+           " (default whitted)\n"
            "  --max-depth N       Mirrors in a row a ray can bounce off (default 5)\n"
            "  --help              Show this message\n";
 }

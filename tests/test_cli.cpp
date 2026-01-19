@@ -69,7 +69,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     const Options options = parse({"--scene", "sphere", "--output", "out.ppm"});
     CHECK(!options.help);
     CHECK(options.scene == "sphere");
-    CHECK(options.integrator == "ambient");
+    CHECK(options.integrator == "whitted");
     CHECK(options.max_depth == 5);
     CHECK(options.output == std::filesystem::path{"out.ppm"});
     CHECK(options.width == 512);
@@ -197,6 +197,16 @@ TEST_CASE("cli: a render writes the same file as the reference image")
     CHECK(contains(result.err, "Rendering scene 'sphere' at 64 x 64"));
     REQUIRE(std::filesystem::exists(image));
     CHECK(test::read_file(image) == test::read_file(test::golden_path("sphere-64.ppm")));
+}
+
+TEST_CASE("cli: a scene is lit in full unless told otherwise")
+{
+    const std::filesystem::path image = test::output_path("cli-mirror-64.ppm");
+    std::filesystem::remove(image);
+    const RunResult result =
+        run_cli({"--scene", "mirror", "--size", "64", "--output", image.string()});
+    CHECK(result.status == 0);
+    CHECK(test::read_file(image) == test::read_file(test::golden_path("mirror-whitted-64.ppm")));
 }
 
 TEST_CASE("cli: a scene can come from a file")

@@ -36,8 +36,8 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene mirror --integrator whitted --width 960 --height 640 --output mirror.png
-lumentrace --scene scenes/lights.json --integrator phong --output lights.png
+lumentrace --scene mirror --width 960 --height 640 --output mirror.png
+lumentrace --scene scenes/lights.json --output lights.png
 lumentrace --scene sphere --size 256 --output sphere.png
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
 ```
@@ -48,16 +48,15 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--integrator NAME` | Lighting method: `ambient` (default), `normals`, `phong` or `whitted` |
+| `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
 | `--max-depth N` | How many mirrors in a row a ray can bounce off with `whitted`, from 0 to 64. The default is 5 |
 | `--help` | Shows the options |
 
 The built-in scene `sphere` is one white sphere on black. `shapes` is a
 tilted ellipsoid and a sphere above a square floor. `primitives` is a
 sphere, a cylinder and an ellipsoid standing on a floor. `lights` puts two
-point lights over the same objects; render it with `--integrator phong`.
-`mirror` stands them on a mirror floor and makes the sphere a mirror too;
-render it with `--integrator whitted`.
+point lights over the same objects. `mirror` stands them on a mirror floor
+and makes the sphere a mirror too.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
 diffuse light, highlights and shadows from the scene's point lights.
@@ -152,7 +151,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 222 bugs on its list.
+tests catch all 223 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

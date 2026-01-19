@@ -12,7 +12,7 @@ namespace lt {
 struct Options {
     bool help = false;
     std::string scene;  // A built-in scene, or the path of a .json file.
-    std::string integrator = "ambient";
+    std::string integrator = "whitted";
     int max_depth = 5;
     std::filesystem::path output;
     int width = 512;
