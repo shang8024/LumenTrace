@@ -1,5 +1,7 @@
 #include "io/files.h"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -27,6 +29,15 @@ void write_file(const std::filesystem::path& path, std::string_view bytes)
     if (!output) {
         throw std::runtime_error("could not write " + path.string());
     }
+}
+
+std::string lowercase_extension(const std::filesystem::path& path)
+{
+    std::string extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return extension;
 }
 
 }  // namespace lt

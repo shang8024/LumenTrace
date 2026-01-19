@@ -3,6 +3,7 @@
 #include "image/image.h"
 #include "image/srgb.h"
 #include "io/files.h"
+#include "io/image_file.h"
 #include "io/png.h"
 #include "io/ppm.h"
 
@@ -151,6 +152,32 @@ TEST_CASE("files: a file that cannot be opened is an error")
     } catch (const std::runtime_error& error) {
         CHECK(std::string_view{error.what()}.starts_with("could not open "));
     }
+}
+
+TEST_CASE("files: the extension starts at the last dot and is lower case")
+{
+    CHECK(lowercase_extension("a/b.c/Render.final.PNG") == ".png");
+    CHECK(lowercase_extension("a/b.c/render").empty());
+}
+
+TEST_CASE("image file: only the formats that can be written are accepted")
+{
+    CHECK(is_image_file("a.png"));
+    CHECK(is_image_file("a.PpM"));
+    CHECK(!is_image_file("a.jpg"));
+    CHECK(!is_image_file("png"));
+    CHECK_THROWS_AS(write_image(test::output_path("a.jpg"), Image(1, 1)), std::runtime_error);
+}
+
+TEST_CASE("image file: the format follows the file name")
+{
+    const std::filesystem::path png = test::output_path("by-name.Png");
+    write_image(png, Image(1, 1));
+    CHECK(test::read_file(png).substr(1, 3) == "PNG");
+
+    const std::filesystem::path ppm = test::output_path("by-name.ppm");
+    write_image(ppm, Image(1, 1));
+    CHECK(test::read_file(ppm).starts_with("P6"));
 }
 
 TEST_CASE("ppm: a written image reads back the same")

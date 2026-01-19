@@ -1,7 +1,11 @@
 #include "support.h"
 
 #include "app/cli.h"
+#include "io/png.h"
 #include "io/ppm.h"
+#include "render/integrator.h"
+#include "render/renderer.h"
+#include "scene/presets.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -96,6 +100,7 @@ TEST_CASE("cli: the integrator and the file name's letter case are free")
         parse({"--scene", "sphere", "--integrator", "normals", "--output", "OUT.PPM"});
     CHECK(options.integrator == "normals");
     CHECK(options.output == std::filesystem::path{"OUT.PPM"});
+    CHECK(usage_error({"--scene", "sphere", "--output", "Out.Png"}).empty());
 }
 
 TEST_CASE("cli: asking for help needs nothing else")
@@ -124,8 +129,8 @@ TEST_CASE("cli: each mistake gets a message that names it")
     CHECK(contains(unknown_integrator, "unknown integrator 'magic'"));
     CHECK(contains(unknown_integrator, "ambient, normals"));
 
-    CHECK(contains(usage_error({"--scene", "sphere", "--output", "out.png"}),
-                   "unsupported output format '.png'"));
+    CHECK(contains(usage_error({"--scene", "sphere", "--output", "out.jpg"}),
+                   "unsupported output format '.jpg'"));
     CHECK(contains(usage_error({"--scene", "sphere", "--output", "out"}),
                    "unsupported output format ''"));
 }
@@ -192,6 +197,19 @@ TEST_CASE("cli: a render writes the same file as the reference image")
     CHECK(contains(result.err, "Rendering scene 'sphere' at 64 x 64"));
     REQUIRE(std::filesystem::exists(image));
     CHECK(test::read_file(image) == test::read_file(test::golden_path("sphere-64.ppm")));
+}
+
+TEST_CASE("cli: the output file's name decides its format")
+{
+    const std::filesystem::path path = test::output_path("cli-shapes.PNG");
+    std::filesystem::remove(path);
+    const RunResult result =
+        run_cli({"--scene", "shapes", "--size", "32", "--output", path.string()});
+    REQUIRE(result.status == 0);
+
+    const Image image =
+        render(make_scene("shapes"), AmbientIntegrator{}, {.width = 32, .height = 32});
+    CHECK(to_srgb8(read_png(path)) == to_srgb8(image));
 }
 
 TEST_CASE("cli: the size and the integrator reach the renderer")

@@ -36,6 +36,7 @@ SRGB = 'src/image/srgb.cpp'
 PPM = 'src/io/ppm.cpp'
 PNG = 'src/io/png.cpp'
 FILES = 'src/io/files.cpp'
+IMAGE_FILE = 'src/io/image_file.cpp'
 CLI = 'src/app/cli.cpp'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
@@ -50,7 +51,6 @@ QUAD_BOUNDS = 'std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0'
 QUAD_RANGE = 'if (!(t > t_min && t < t_max)) {'
 LOCAL_DIRECTION = 'multiply(inverse_, ray.direction)}'
 CLAMP = 'std::clamp(value, 0.0, 1.0)'
-EXTENSION = 'if (lowercase_extension(options.output) != ".ppm") {'
 
 MUTATIONS = [
     ('camera: position ignored', CAMERA, ': position_(position)', ': position_(Vec3{})'),
@@ -369,6 +369,16 @@ MUTATIONS = [
     ('files: line ends translated in what is written', FILES,
      'std::ofstream output(path, std::ios::binary);', 'std::ofstream output(path);'),
 
+    ('files: extension keeps its letter case', FILES, 'static_cast<char>(std::tolower(c))',
+     'static_cast<char>(c)'),
+
+    ('image file: PPM rejected', IMAGE_FILE, ' || extension == ".ppm"', ''),
+    ('image file: PNG rejected', IMAGE_FILE, 'extension == ".png" || ', ''),
+    ('image file: PNG name gives a PPM file', IMAGE_FILE, 'write_png(path, image)',
+     'write_ppm(path, image)'),
+    ('image file: unknown format ignored', IMAGE_FILE,
+     'throw std::runtime_error(path.string() + ": unsupported image format");', ''),
+
     ('cli: --size sets the width only', CLI,
      'options.width = options.height = parse_side(option, value);',
      'options.width = parse_side(option, value);'),
@@ -377,9 +387,8 @@ MUTATIONS = [
             options.width = parse_side(option, value);''',
      '''        } else if (option == "--width") {
             options.height = parse_side(option, value);'''),
-    ('cli: file extension check is case-sensitive', CLI, EXTENSION,
-     'if (options.output.extension() != ".ppm") {'),
-    ('cli: file extension not checked', CLI, EXTENSION, 'if (false) {'),
+    ('cli: file extension not checked', CLI, 'if (!is_image_file(options.output)) {',
+     'if (false) {'),
     ('cli: usage errors exit with status 0', CLI,
      '''for usage.\\n";
         return 2;''',

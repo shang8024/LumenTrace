@@ -1,12 +1,11 @@
 #include "app/cli.h"
 
-#include "io/ppm.h"
+#include "io/image_file.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
 #include "scene/presets.h"
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <memory>
@@ -59,15 +58,6 @@ int parse_side(std::string_view option, std::string_view text)
     return parse_integer(option, text, 1, max_image_side);
 }
 
-std::string lowercase_extension(const std::filesystem::path& path)
-{
-    std::string extension = path.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return extension;
-}
-
 }  // namespace
 
 std::string usage()
@@ -75,7 +65,7 @@ std::string usage()
     return "Usage: lumentrace --scene NAME --output FILE [options]\n"
            "\n"
            "  --scene NAME        Built-in scene to render: " + joined(scene_names()) + "\n"
-           "  --output FILE       Image file to write (.ppm)\n"
+           "  --output FILE       Image file to write: .png, or .ppm for linear values\n"
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
@@ -139,10 +129,10 @@ Options parse_options(std::span<const std::string_view> arguments)
     if (options.output.empty()) {
         throw UsageError("--output is required");
     }
-    if (lowercase_extension(options.output) != ".ppm") {
+    if (!is_image_file(options.output)) {
         throw UsageError("unsupported output format " +
                          in_quotes(options.output.extension().string()) +
-                         "; the output file must end in .ppm");
+                         "; the output file must end in .png or .ppm");
     }
 
     return options;
@@ -177,7 +167,7 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
                 << " pixels have no finite value and are written as black\n";
         }
 
-        write_ppm(options.output, image);
+        write_image(options.output, image);
         return 0;
     } catch (const UsageError& error) {
         err << "lumentrace: " << error.what() << "\nRun 'lumentrace --help' for usage.\n";

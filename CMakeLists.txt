@@ -39,6 +39,7 @@ add_library(lumentrace_core STATIC
     src/image/image.cpp
     src/image/srgb.cpp
     src/io/files.cpp
+    src/io/image_file.cpp
     src/io/png.cpp
     src/io/ppm.cpp
     src/math/transform.cpp

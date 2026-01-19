@@ -35,16 +35,16 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene mirror --integrator whitted --width 960 --height 640 --output mirror.ppm
-lumentrace --scene lights --integrator phong --output lights.ppm
-lumentrace --scene sphere --size 256 --output sphere.ppm
-lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.ppm
+lumentrace --scene mirror --integrator whitted --width 960 --height 640 --output mirror.png
+lumentrace --scene lights --integrator phong --output lights.png
+lumentrace --scene sphere --size 256 --output sphere.png
+lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--scene NAME` | Built-in scene to render: `sphere`, `shapes`, `primitives`, `lights` or `mirror` |
-| `--output FILE` | Image file to write. PPM is the only format so far |
+| `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
 | `--integrator NAME` | Lighting method: `ambient` (default), `normals`, `phong` or `whitted` |
@@ -92,6 +92,8 @@ rendering succeeds.
   bounces between two mirrors.
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
+- PNG files are written and read back for every value a byte can have, and
+  the reader is given a file made by another program and damaged files.
 - The reference images in `tests/golden` must match byte for byte. They
   match on all three compilers listed above.
 
@@ -100,7 +102,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 186 bugs on its list.
+tests catch all 190 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -144,4 +146,5 @@ folders above it in the table.
   colour of the light. Both follow the classic Phong model.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
-  written.
+  written. PNG files hold the values on the sRGB curve, as viewers expect.
+  PPM files hold them as they are, for the tests.
