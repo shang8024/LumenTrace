@@ -56,6 +56,13 @@ target_link_libraries(lumentrace_core PRIVATE nlohmann_json::nlohmann_json png_s
 lumentrace_set_defaults(lumentrace_core)
 
 add_executable(lumentrace src/app/main.cpp)
+# On Windows the manifest lets a path have any characters. A MinGW linker takes
+# it as a resource.
+if(MSVC)
+    target_sources(lumentrace PRIVATE src/app/lumentrace.manifest)
+elseif(WIN32)
+    target_sources(lumentrace PRIVATE src/app/lumentrace.rc)
+endif()
 target_link_libraries(lumentrace PRIVATE lumentrace_core)
 lumentrace_set_defaults(lumentrace)
 
@@ -93,6 +100,15 @@ if(LUMENTRACE_BUILD_TESTS)
         COMMAND "${CMAKE_COMMAND}"
             "-Drenderer=$<TARGET_FILE:lumentrace>"
             "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-render-$<CONFIG>.ppm"
+            "-Dgolden=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/shapes-64.ppm"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_render.cmake"
+    )
+
+    # No Windows code page but UTF-8 has all the characters of this file name.
+    add_test(NAME cli.unicode_path
+        COMMAND "${CMAKE_COMMAND}"
+            "-Drenderer=$<TARGET_FILE:lumentrace>"
+            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-图像-ñ-$<CONFIG>.ppm"
             "-Dgolden=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/shapes-64.ppm"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_render.cmake"
     )
