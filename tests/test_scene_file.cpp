@@ -2,6 +2,8 @@
 
 #include "io/scene_file.h"
 #include "math/ray.h"
+#include "render/integrator.h"
+#include "render/renderer.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -301,6 +303,27 @@ TEST_CASE("scene file: text that is not JSON is reported with its line")
     CHECK(!load_error(std::string(200000, '[')).empty());
     const std::string nested = std::string(200000, '[') + std::string(200000, ']');
     CHECK(error_after("[1, 2, 8]", nested) == "camera.position: expected 3 numbers");
+}
+
+TEST_CASE("scene file: the files for the built-in scenes give the same images")
+{
+    const struct {
+        std::string_view file;
+        std::string_view integrator;
+        std::string_view golden;
+    } scenes[] = {
+        {"sphere.json", "ambient", "sphere-64.ppm"},
+        {"shapes.json", "ambient", "shapes-64.ppm"},
+        {"primitives.json", "normals", "primitives-normals-64.ppm"},
+        {"primitives.json", "ambient", "primitives-64.ppm"},
+        {"lights.json", "phong", "lights-phong-64.ppm"},
+        {"mirror.json", "whitted", "mirror-whitted-64.ppm"},
+    };
+    for (const auto& [file, integrator, golden] : scenes) {
+        const Scene scene = load_scene(test::scene_path(file));
+        CHECK_GOLDEN(render(scene, *make_integrator(integrator), {.width = 64, .height = 64}),
+                     golden);
+    }
 }
 
 TEST_CASE("scene file: a file that cannot be opened is an error")

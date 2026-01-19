@@ -50,6 +50,12 @@ inline std::filesystem::path golden_path(std::string_view name)
     return std::filesystem::path{LUMENTRACE_GOLDEN_DIR} / name;
 }
 
+// A file in the scenes folder.
+inline std::filesystem::path scene_path(std::string_view name)
+{
+    return std::filesystem::path{LUMENTRACE_SCENE_DIR} / name;
+}
+
 // A scratch file inside the build folder.
 inline std::filesystem::path output_path(std::string_view name)
 {

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "camera": { "position": [0, 0, 0], "look_at": [0, 0, -1], "fov": 90 },
+  "materials": {
+    "white": { "color": [1, 1, 1] }
+  },
+  "objects": [
+    { "shape": "sphere", "material": "white", "transform": [{ "translate": [0, 0, -3] }] }
+  ]
+}

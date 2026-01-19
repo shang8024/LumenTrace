@@ -199,6 +199,38 @@ TEST_CASE("cli: a render writes the same file as the reference image")
     CHECK(test::read_file(image) == test::read_file(test::golden_path("sphere-64.ppm")));
 }
 
+TEST_CASE("cli: a scene can come from a file")
+{
+    const std::filesystem::path image = test::output_path("cli-scene-file.ppm");
+    std::filesystem::remove(image);
+    const RunResult result =
+        run_cli({"--scene", test::scene_path("shapes.json").string(), "--size", "64", "--output",
+                 image.string()});
+    CHECK(result.status == 0);
+    CHECK(test::read_file(image) == test::read_file(test::golden_path("shapes-64.ppm")));
+
+    CHECK(usage_error({"--scene", "Any.JSON", "--output", "out.png"}).empty());
+}
+
+TEST_CASE("cli: a scene file that cannot be used exits with status 1 and writes nothing")
+{
+    const std::filesystem::path image = test::output_path("no-scene.ppm");
+    const std::filesystem::path scene = test::output_path("broken.json");
+    std::filesystem::remove(image);
+    test::write_file(scene, "{}");
+    const RunResult broken =
+        run_cli({"--scene", scene.string(), "--output", image.string(), "--size", "8"});
+    CHECK(broken.status == 1);
+    CHECK(contains(broken.err, "broken.json: missing key 'version'"));
+    CHECK(!contains(broken.err, "Rendering"));
+
+    const RunResult missing =
+        run_cli({"--scene", "no-such.json", "--output", image.string(), "--size", "8"});
+    CHECK(missing.status == 1);
+    CHECK(contains(missing.err, "could not open no-such.json"));
+    CHECK(!std::filesystem::exists(image));
+}
+
 TEST_CASE("cli: the output file's name decides its format")
 {
     const std::filesystem::path path = test::output_path("cli-shapes.PNG");

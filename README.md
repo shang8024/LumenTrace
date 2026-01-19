@@ -37,14 +37,14 @@ the build on any compiler warning.
 
 ```sh
 lumentrace --scene mirror --integrator whitted --width 960 --height 640 --output mirror.png
-lumentrace --scene lights --integrator phong --output lights.png
+lumentrace --scene scenes/lights.json --integrator phong --output lights.png
 lumentrace --scene sphere --size 256 --output sphere.png
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--scene NAME` | Built-in scene to render: `sphere`, `shapes`, `primitives`, `lights` or `mirror` |
+| `--scene SCENE` | Scene to render: a [scene file](#scene-files), or a built-in scene: `sphere`, `shapes`, `primitives`, `lights` or `mirror` |
 | `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
@@ -52,12 +52,12 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--max-depth N` | How many mirrors in a row a ray can bounce off with `whitted`, from 0 to 64. The default is 5 |
 | `--help` | Shows the options |
 
-`sphere` is one white sphere on black. `shapes` is a tilted ellipsoid
-and a sphere above a square floor. `primitives` is a sphere, a cylinder
-and an ellipsoid standing on a floor. `lights` puts two point lights over
-the same objects; render it with `--integrator phong`. `mirror` stands
-them on a mirror floor and makes the sphere a mirror too; render it with
-`--integrator whitted`.
+The built-in scene `sphere` is one white sphere on black. `shapes` is a
+tilted ellipsoid and a sphere above a square floor. `primitives` is a
+sphere, a cylinder and an ellipsoid standing on a floor. `lights` puts two
+point lights over the same objects; render it with `--integrator phong`.
+`mirror` stands them on a mirror floor and makes the sphere a mirror too;
+render it with `--integrator whitted`.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
 diffuse light, highlights and shadows from the scene's point lights.
@@ -65,9 +65,55 @@ diffuse light, highlights and shadows from the scene's point lights.
 surface faces as a colour, which makes mistakes in the geometry easy to
 see.
 
-The exit status is 0 on success, 1 if rendering or writing fails and 2
-if the command line is wrong. The output file is written only after
-rendering succeeds.
+The exit status is 0 on success, 2 if the command line is wrong and 1 if
+anything else fails. The output file is written only after rendering
+succeeds.
+
+## Scene files
+
+A scene file is a JSON file. The folder `scenes` has one for each
+built-in scene.
+
+```json
+{
+  "version": 1,
+  "camera": { "position": [0, 2, 6], "look_at": [0, 0.5, 0], "fov": 40 },
+  "background": [0.3, 0.5, 0.7],
+  "materials": {
+    "floor": { "color": [0.6, 0.6, 0.6], "ambient": 0.1, "diffuse": 0.8 },
+    "ball": { "color": [0.9, 0.4, 0.1], "ambient": 0.1, "diffuse": 0.7, "specular": 0.5 }
+  },
+  "lights": [
+    { "type": "point", "position": [-3, 5, 3] }
+  ],
+  "objects": [
+    { "shape": "quad", "material": "floor", "transform": [{ "scale": 4 }, { "rotate_x": -90 }] },
+    {
+      "shape": "sphere",
+      "material": "ball",
+      "transform": [{ "scale": 0.5 }, { "translate": [0, 0.5, 0] }]
+    }
+  ]
+}
+```
+
+| Part | Keys |
+| --- | --- |
+| The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `materials` and `lights` can be left out |
+| `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out |
+| A material | `color` (white), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32) and `reflectivity` (0). Each can be left out, and then has the value given here |
+| A light | `type`, which is `point`, and `position`. `intensity` is white if left out |
+| An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
+
+A transform is a list of steps, which apply in the order they are
+written. A step is one of `translate`, `scale`, `rotate_x`, `rotate_y`
+and `rotate_z` in degrees, or `axes`, which gives the points that the
+shape's x, y and z unit vectors move to. [Conventions](#conventions) says
+how each shape starts out.
+
+A key that is not in the table is an error, so a misspelled key cannot go
+unnoticed. An error message gives the place in the file, such as
+`objects[1].transform[0].scale: expected 3 numbers`.
 
 ## Tests
 
@@ -93,6 +139,9 @@ rendering succeeds.
   bounces between two mirrors.
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
+- Scene files with a mistake of each kind must be refused with the place
+  of the mistake. The files in `scenes` must give the same images as the
+  built-in scenes.
 - PNG files are written and read back for every value a byte can have, and
   the reader is given a file made by another program and damaged files.
 - The reference images in `tests/golden` must match byte for byte. They
@@ -103,7 +152,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 220 bugs on its list.
+tests catch all 222 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -118,8 +167,9 @@ python tools/mutation_check.py
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, lights, materials, the scene and the built-in scenes |
 | `src/render` | Shading, the integrators and the render loop |
-| `src/io` | Image files: PNG and PPM |
+| `src/io` | Image files and scene files |
 | `src/app` | The command line |
+| `scenes` | Scene files |
 | `tests` | Unit tests, a small test harness and the reference images |
 | `tools` | The mutation check |
 | `cmake` | The libraries the build downloads |

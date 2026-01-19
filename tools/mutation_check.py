@@ -504,7 +504,12 @@ Camera'''),
      '{.width = options.width, .height = options.width}'),
     ('cli: depth not passed to the integrator', CLI, '{.max_depth = options.max_depth}', '{}'),
     ('cli: unknown scene not rejected while parsing', CLI,
-     'if (!contains(scene_names(), options.scene)) {', 'if (false) {'),
+     'if (!is_scene_file(options.scene) && !contains(scene_names(), options.scene)) {',
+     'if (false) {'),
+    ('cli: scene files rejected', CLI, 'if (!is_scene_file(options.scene) && ', 'if ('),
+    ('cli: scene file names are case-sensitive', CLI,
+     'lowercase_extension(std::filesystem::path{std::string{scene}}) == ".json"',
+     'std::filesystem::path{std::string{scene}}.extension() == ".json"'),
     ('cli: help printed to the error stream', CLI, 'out << usage();', 'err << usage();'),
 
     ('presets: shapes field of view 66 -> 65', PRESETS, '{0.0, 1.0, 0.0}, 66.0);',
@@ -599,7 +604,7 @@ def main():
     if args.work.exists():
         shutil.rmtree(args.work)
     tree.mkdir(parents=True)
-    for name in ('cmake', 'src', 'tests'):
+    for name in ('cmake', 'scenes', 'src', 'tests'):
         shutil.copytree(REPO / name, tree / name)
     shutil.copy(REPO / 'CMakeLists.txt', tree)
 

@@ -1,6 +1,8 @@
 #include "app/cli.h"
 
+#include "io/files.h"
 #include "io/image_file.h"
+#include "io/scene_file.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
 #include "scene/presets.h"
@@ -53,6 +55,16 @@ int parse_integer(std::string_view option, std::string_view text, int low, int h
     return value;
 }
 
+bool is_scene_file(std::string_view scene)
+{
+    return lowercase_extension(std::filesystem::path{std::string{scene}}) == ".json";
+}
+
+Scene open_scene(const std::string& scene)
+{
+    return is_scene_file(scene) ? load_scene(scene) : make_scene(scene);
+}
+
 int parse_side(std::string_view option, std::string_view text)
 {
     return parse_integer(option, text, 1, max_image_side);
@@ -62,9 +74,10 @@ int parse_side(std::string_view option, std::string_view text)
 
 std::string usage()
 {
-    return "Usage: lumentrace --scene NAME --output FILE [options]\n"
+    return "Usage: lumentrace --scene SCENE --output FILE [options]\n"
            "\n"
-           "  --scene NAME        Built-in scene to render: " + joined(scene_names()) + "\n"
+           "  --scene SCENE       Scene to render: a .json file, or a built-in scene:\n"
+           "                      " + joined(scene_names()) + "\n"
            "  --output FILE       Image file to write: .png, or .ppm for linear values\n"
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
@@ -118,9 +131,9 @@ Options parse_options(std::span<const std::string_view> arguments)
     if (options.scene.empty()) {
         throw UsageError("--scene is required");
     }
-    if (!contains(scene_names(), options.scene)) {
-        throw UsageError("unknown scene " + in_quotes(options.scene) + "; choose one of: " +
-                         joined(scene_names()));
+    if (!is_scene_file(options.scene) && !contains(scene_names(), options.scene)) {
+        throw UsageError("unknown scene " + in_quotes(options.scene) +
+                         "; give a .json file or one of: " + joined(scene_names()));
     }
     if (!contains(integrator_names(), options.integrator)) {
         throw UsageError("unknown integrator " + in_quotes(options.integrator) +
@@ -154,7 +167,7 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
             throw std::runtime_error("output folder does not exist: " + folder.string());
         }
 
-        const Scene scene = make_scene(options.scene);
+        const Scene scene = open_scene(options.scene);
         const std::unique_ptr<Integrator> integrator =
             make_integrator(options.integrator, {.max_depth = options.max_depth});
         err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "

@@ -76,6 +76,7 @@ if(LUMENTRACE_BUILD_TESTS)
     target_link_libraries(lumentrace_tests PRIVATE lumentrace_core)
     target_compile_definitions(lumentrace_tests PRIVATE
         LUMENTRACE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+        LUMENTRACE_SCENE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenes"
         LUMENTRACE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-output"
     )
     lumentrace_set_defaults(lumentrace_tests)
