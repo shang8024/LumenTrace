@@ -7,10 +7,14 @@
 #include "render/renderer.h"
 #include "scene/presets.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 using namespace lt;
 
@@ -33,6 +37,30 @@ Scene facing_mirrors()
               Material{.color = {1, 0, 0}, .reflectivity = 0.5});
     scene.add(std::make_unique<Quad>(Transform::translate({0, 0, 1}) * Transform::rotate_y(180)),
               Material{.color = {0, 1, 0}, .reflectivity = 0.5});
+    return scene;
+}
+
+// Keeps the points of the image plane that the rays of a render go through.
+// They suit a camera that looks along -z with a field of view of 90 degrees.
+class PointKeeper final : public Integrator {
+public:
+    Color radiance(const Scene&, const Ray& ray) const override
+    {
+        points.push_back({-ray.direction.x / ray.direction.z,
+                          -ray.direction.y / ray.direction.z, 0.0});
+        return {};
+    }
+
+    mutable std::vector<Vec3> points;
+};
+
+// White to the right of a straight edge that crosses the image plane at
+// x = 0.3 and leans to the right, and black to its left.
+Scene leaning_edge()
+{
+    Scene scene;
+    scene.add(std::make_unique<Quad>(
+        Transform::from_axes({10, 0, 0}, {4, 10, 0}, {0, 0, 1}, {10.3, 0, -1})));
     return scene;
 }
 
@@ -92,6 +120,9 @@ TEST_CASE("render: the built-in scenes match their reference images")
                  "lights-phong-64.ppm");
     CHECK_GOLDEN(render(make_scene("mirror"), WhittedIntegrator{5}, {.width = 64, .height = 64}),
                  "mirror-whitted-64.ppm");
+    CHECK_GOLDEN(render(make_scene("mirror"), WhittedIntegrator{5},
+                        {.width = 64, .height = 64, .samples_per_pixel = 16}),
+                 "mirror-whitted-16-samples-64.ppm");
 }
 
 TEST_CASE("render: a ray goes through the centre of each pixel")
@@ -155,6 +186,123 @@ TEST_CASE("render: a sphere stays round in an image that is not square")
         render(sphere_ahead(90.0), AmbientIntegrator{}, {.width = 200, .height = 100});
     CHECK(lit_pixels_in_row(image, 50) == 36);
     CHECK(lit_pixels_in_column(image, 100) == 36);
+}
+
+TEST_CASE("render: the samples of a pixel fall one in each cell")
+{
+    // One pixel fills the image plane. Cut it into 4 x 4 cells.
+    const PointKeeper keeper;
+    static_cast<void>(render(Scene{}, keeper, {.width = 1, .height = 1, .samples_per_pixel = 16}));
+    REQUIRE(keeper.points.size() == 16);
+
+    std::vector<int> samples_in_cell(16, 0);
+    std::vector<double> places;
+    for (const Vec3 point : keeper.points) {
+        const double across = (point.x + 1.0) * 2.0;
+        const double down = (1.0 - point.y) * 2.0;
+        REQUIRE(across > 0.0 && across < 4.0 && down > 0.0 && down < 4.0);
+        const auto column = static_cast<std::size_t>(across);
+        const auto row = static_cast<std::size_t>(down);
+        samples_in_cell[row * 4 + column] += 1;
+        places.push_back(across - std::floor(across));
+        places.push_back(down - std::floor(down));
+    }
+    CHECK(samples_in_cell == std::vector<int>(16, 1));
+
+    // All over the cells, and neither direction follows the other.
+    std::sort(places.begin(), places.end());
+    CHECK(places.front() < 0.15);
+    CHECK(places.back() > 0.85);
+    for (std::size_t i = 1; i < places.size(); ++i) {
+        CHECK(places[i] - places[i - 1] > 1e-6);
+    }
+}
+
+TEST_CASE("render: a single sample goes through the centre of its pixel")
+{
+    const PointKeeper keeper;
+    static_cast<void>(render(Scene{}, keeper, {.width = 2, .height = 2, .seed = 5}));
+    REQUIRE(keeper.points.size() == 4);
+    CHECK(test::nearly_equal(keeper.points[0], {-0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(keeper.points[1], {0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(keeper.points[2], {-0.5, -0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(keeper.points[3], {0.5, -0.5, 0}, 1e-15));
+}
+
+TEST_CASE("render: no two pixels have the same random numbers")
+{
+    const PointKeeper keeper;
+    static_cast<void>(render(Scene{}, keeper, {.width = 8, .height = 8, .samples_per_pixel = 4}));
+    REQUIRE(keeper.points.size() == 256);
+
+    // Where in its pixel the first sample of each pixel is.
+    std::vector<double> places;
+    for (std::size_t i = 0; i < keeper.points.size(); i += 4) {
+        const double across = (keeper.points[i].x + 1.0) * 4.0;
+        places.push_back(across - std::floor(across));
+    }
+    std::sort(places.begin(), places.end());
+    for (std::size_t i = 1; i < places.size(); ++i) {
+        CHECK(places[i] - places[i - 1] > 1e-9);
+    }
+}
+
+TEST_CASE("render: the seed decides the image")
+{
+    const Scene scene = make_scene("lights");
+    const PhongIntegrator phong;
+    const auto with_seed = [&](std::uint64_t seed) {
+        return render(scene, phong,
+                      {.width = 24, .height = 16, .samples_per_pixel = 4, .seed = seed});
+    };
+    CHECK(same_pixels(with_seed(0), with_seed(0)));
+    CHECK(same_pixels(with_seed(3), with_seed(3)));
+    CHECK(!same_pixels(with_seed(0), with_seed(3)));
+}
+
+TEST_CASE("render: a pixel on an edge gets the share of it that is covered")
+{
+    // The edge leaves 35% of the only pixel to its right. With 32 x 32 cells
+    // it crosses fewer than 64, and only those can be wrong, so the error is
+    // about 0.004. Rays sent anywhere in the pixel would make it 0.015.
+    const Scene scene = leaning_edge();
+    const AmbientIntegrator ambient;
+    double error_sum = 0.0;
+    double squares = 0.0;
+    for (std::uint64_t seed = 0; seed < 16; ++seed) {
+        const Image image = render(
+            scene, ambient, {.width = 1, .height = 1, .samples_per_pixel = 1024, .seed = seed});
+        const double error = image.at(0, 0).r - 0.35;
+        error_sum += error;
+        squares += error * error;
+    }
+    CHECK_NEAR(error_sum / 16, 0.0, 0.002);
+    CHECK(std::sqrt(squares / 16) < 0.006);
+}
+
+TEST_CASE("render: several samples of one colour average to that colour")
+{
+    Scene scene;
+    scene.background = {0.1, 0.2, 0.7};
+    const Image image = render(scene, WhittedIntegrator{5},
+                               {.width = 3, .height = 2, .samples_per_pixel = 9});
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            CHECK_COLOR(image.at(x, y), 0.1, 0.2, 0.7);
+        }
+    }
+}
+
+TEST_CASE("render: the number of samples must be a square")
+{
+    CHECK(samples_per_side(1) == 1);
+    CHECK(samples_per_side(4) == 2);
+    CHECK(samples_per_side(65536) == 256);
+    for (const int samples : {0, -1, -4, 2, 3, 5, 8, 15, 17, 65535}) {
+        CHECK(samples_per_side(samples) == 0);
+        CHECK_THROWS_AS(render(Scene{}, AmbientIntegrator{}, {.samples_per_pixel = samples}),
+                        std::invalid_argument);
+    }
 }
 
 TEST_CASE("render: the image size must be at least one pixel")

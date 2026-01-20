@@ -17,6 +17,8 @@ struct Options {
     std::filesystem::path output;
     int width = 512;
     int height = 512;
+    int samples = 1;
+    int seed = 0;
 };
 
 // The command line does not make sense. The message says why.

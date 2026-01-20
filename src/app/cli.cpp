@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <system_error>
@@ -19,6 +21,7 @@ namespace {
 
 constexpr int max_image_side = 4096;
 constexpr int max_mirror_depth = 64;
+constexpr int max_samples = 65536;
 
 // Not called quoted: a call with a std::string would find std::quoted instead.
 std::string in_quotes(std::string_view text)
@@ -70,6 +73,15 @@ int parse_side(std::string_view option, std::string_view text)
     return parse_integer(option, text, 1, max_image_side);
 }
 
+int parse_samples(std::string_view option, std::string_view text)
+{
+    const int samples = parse_integer(option, text, 1, max_samples);
+    if (samples_per_side(samples) == 0) {
+        throw UsageError(std::string{option} + " must be a square number, such as 4, 16 or 64");
+    }
+    return samples;
+}
+
 }  // namespace
 
 std::string usage()
@@ -82,6 +94,8 @@ std::string usage()
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
+           "  --samples N         Rays through each pixel, a square number (default 1)\n"
+           "  --seed N            Choose other random numbers (default 0)\n"
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
            " (default whitted)\n"
            "  --max-depth N       Mirrors in a row a ray can bounce off (default 5)\n"
@@ -100,6 +114,7 @@ Options parse_options(std::span<const std::string_view> arguments)
 
         const bool known = option == "--scene" || option == "--output" || option == "--width" ||
                            option == "--height" || option == "--size" ||
+                           option == "--samples" || option == "--seed" ||
                            option == "--integrator" || option == "--max-depth";
         if (!known) {
             const char* const problem =
@@ -119,6 +134,10 @@ Options parse_options(std::span<const std::string_view> arguments)
             options.integrator = value;
         } else if (option == "--max-depth") {
             options.max_depth = parse_integer(option, value, 0, max_mirror_depth);
+        } else if (option == "--samples") {
+            options.samples = parse_samples(option, value);
+        } else if (option == "--seed") {
+            options.seed = parse_integer(option, value, 0, std::numeric_limits<int>::max());
         } else if (option == "--width") {
             options.width = parse_side(option, value);
         } else if (option == "--height") {
@@ -173,8 +192,11 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
         err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "
             << options.height << " to " << options.output.string() << '\n';
 
-        const Image image =
-            render(scene, *integrator, {.width = options.width, .height = options.height});
+        const Image image = render(scene, *integrator,
+                                   {.width = options.width,
+                                    .height = options.height,
+                                    .samples_per_pixel = options.samples,
+                                    .seed = static_cast<std::uint64_t>(options.seed)});
         if (const std::size_t bad_pixels = count_non_finite(image); bad_pixels != 0) {
             err << "lumentrace: warning: " << bad_pixels
                 << " pixels have no finite value and are written as black\n";

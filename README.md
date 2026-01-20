@@ -36,7 +36,7 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene mirror --width 960 --height 640 --output mirror.png
+lumentrace --scene mirror --width 960 --height 640 --samples 16 --output mirror.png
 lumentrace --scene scenes/lights.json --output lights.png
 lumentrace --scene sphere --size 256 --output sphere.png
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
@@ -48,6 +48,8 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
+| `--samples N` | How many rays go through each pixel: a square number from 1 to 65536. More give smoother edges and take longer. The default is 1 |
+| `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
 | `--max-depth N` | How many mirrors in a row a ray can bounce off with `whitted`, from 0 to 64. The default is 5 |
 | `--help` | Shows the options |
@@ -143,6 +145,9 @@ unnoticed. An error message gives the place in the file, such as
   built-in scenes.
 - PNG files are written and read back for every value a byte can have, and
   the reader is given a file made by another program and damaged files.
+- With several samples to a pixel, a pixel that an edge crosses must get the
+  share of it that is covered, within the error that the number of samples
+  allows.
 - The reference images in `tests/golden` must match byte for byte. They
   match on all three compilers listed above.
 
@@ -151,7 +156,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 229 bugs on its list.
+tests catch all 242 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -195,6 +200,9 @@ folders above it in the table.
   which side the ray came from.
 - A point light does not fade with distance, and highlights take the
   colour of the light. Both follow the classic Phong model.
+- A pixel's samples lie one in each cell of a grid, at a random place. The
+  random numbers depend only on the seed and the pixel, so the order of the
+  pixels does not matter.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
   written. PNG files hold the values on the sRGB curve, as viewers expect.
