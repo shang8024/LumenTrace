@@ -76,6 +76,23 @@ TEST_CASE("shading: coloured light is filtered by the surface colour")
     CHECK_COLOR(probe.color(), 0.2, 0.5, 0.4);
 }
 
+TEST_CASE("shading: a texture colours all light but the highlight")
+{
+    Probe probe;
+    probe.object.material = {
+        .color = {0.8, 0.8, 0.8},
+        .ambient = 0.5,
+        .diffuse = 0.25,
+        .specular = 0.1,
+        .texture = std::make_shared<Checkerboard>(Color{1, 0, 0}, Color{0, 0.5, 0}, 2, 1),
+    };
+    probe.scene.lights = {{.position = {0, 3, 0}}};
+    probe.hit.uv = {0.25, 0.5};
+    CHECK_COLOR(probe.color(), 0.4 + 0.2 + 0.1, 0.1, 0.1);
+    probe.hit.uv = {0.75, 0.5};
+    CHECK_COLOR(probe.color(), 0.1, 0.2 + 0.1 + 0.1, 0.1);
+}
+
 TEST_CASE("shading: ambient light and every lamp add up")
 {
     Probe probe;

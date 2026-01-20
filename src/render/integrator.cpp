@@ -40,7 +40,7 @@ Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
         return scene.background;
     }
 
-    return ambient_lighting(scene, hit->object->material);
+    return ambient_lighting(scene, *hit);
 }
 
 Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray) const

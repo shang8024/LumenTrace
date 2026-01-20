@@ -7,17 +7,19 @@
 
 namespace lt {
 
-Color ambient_lighting(const Scene& scene, const Material& material)
+Color ambient_lighting(const Scene& scene, const SceneHit& hit)
 {
-    return material.color * material.ambient * scene.ambient_light;
+    const Material& material = hit.object->material;
+    return material.color_at(hit.hit.uv) * material.ambient * scene.ambient_light;
 }
 
 Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer)
 {
     const Material& material = hit.object->material;
+    const Color color = material.color_at(hit.hit.uv);
     const Vec3 normal = hit.hit.front_face ? hit.hit.normal : -hit.hit.normal;
 
-    Color total = ambient_lighting(scene, material);
+    Color total = ambient_lighting(scene, hit);
     for (const PointLight& light : scene.lights) {
         // A lamp behind the surface cannot reach the side the viewer sees.
         const Vec3 offset = light.position - hit.hit.point;
@@ -31,7 +33,7 @@ Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer)
             continue;
         }
 
-        const Color diffuse = material.color * (material.diffuse * dot(normal, to_light));
+        const Color diffuse = color * (material.diffuse * dot(normal, to_light));
 
         // The highlight is brightest where the viewer looks along the mirror
         // image of the light's path.

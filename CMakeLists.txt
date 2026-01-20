@@ -51,6 +51,7 @@ add_library(lumentrace_core STATIC
     src/scene/camera.cpp
     src/scene/presets.cpp
     src/scene/scene.cpp
+    src/scene/texture.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
 target_link_libraries(lumentrace_core PRIVATE nlohmann_json::nlohmann_json png_static)
@@ -81,6 +82,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_scene_file.cpp
         tests/test_shading.cpp
         tests/test_shapes.cpp
+        tests/test_texture.cpp
     )
     target_link_libraries(lumentrace_tests PRIVATE lumentrace_core)
     target_compile_definitions(lumentrace_tests PRIVATE

@@ -41,13 +41,15 @@ SCENE_FILE = 'src/io/scene_file.cpp'
 CLI = 'src/app/cli.cpp'
 CLI_HEADER = 'src/app/cli.h'
 PRESETS = 'src/scene/presets.cpp'
+MATERIAL = 'src/scene/material.h'
+TEXTURE = 'src/scene/texture.cpp'
 VEC3 = 'src/math/vec3.h'
 RAY = 'src/math/ray.h'
 UV = 'src/math/uv.h'
 COLOR = 'src/math/color.h'
 RNG = 'src/sampling/rng.cpp'
 
-AMBIENT = 'material.color * material.ambient * scene.ambient_light'
+AMBIENT = 'material.color_at(hit.hit.uv) * material.ambient * scene.ambient_light'
 NORMAL_COLOR = '{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)}'
 WORLD_NORMAL = 'normalized(object_to_world_.normal_to_world(local_hit->normal))'
 ROOTS = '{(-half_b - root) / a, (-half_b + root) / a}'
@@ -110,9 +112,9 @@ MUTATIONS = [
      'static_cast<double>(settings.height) / settings.width'),
 
     ('ambient: material.ambient ignored', SHADING, AMBIENT,
-     'material.color * scene.ambient_light'),
+     'material.color_at(hit.hit.uv) * scene.ambient_light'),
     ('ambient: scene ambient light ignored', SHADING, AMBIENT,
-     'material.color * material.ambient'),
+     'material.color_at(hit.hit.uv) * material.ambient'),
     ('ambient: material colour ignored', SHADING, AMBIENT,
      'Color{1.0, 1.0, 1.0} * material.ambient * scene.ambient_light'),
     ('ambient: background ignored', INTEGRATOR,
@@ -185,9 +187,9 @@ MUTATIONS = [
     ('shading: diffuse share ignored', SHADING, 'material.diffuse * dot(normal, to_light)',
      'dot(normal, to_light)'),
     ('shading: diffuse light misses the surface colour', SHADING,
-     'const Color diffuse = material.color *', 'const Color diffuse = Color{1.0, 1.0, 1.0} *'),
+     'const Color diffuse = color *', 'const Color diffuse = Color{1.0, 1.0, 1.0} *'),
     ('shading: highlight takes the surface colour', SHADING,
-     'diffuse + Color{specular, specular, specular}', 'diffuse + material.color * specular'),
+     'diffuse + Color{specular, specular, specular}', 'diffuse + color * specular'),
     ('shading: specular share ignored', SHADING, 'material.specular * std::pow', 'std::pow'),
     ('shading: shininess ignored', SHADING, 'std::pow(alignment, material.shininess)', 'alignment'),
     ('shading: highlight on the far side', SHADING, 'std::max(0.0, dot(mirrored, to_viewer))',
@@ -203,7 +205,7 @@ MUTATIONS = [
      'hit.hit.front_face ? hit.hit.normal : -hit.hit.normal', 'hit.hit.normal'),
     ('shading: hit point taken as the origin', SHADING, 'light.position - hit.hit.point',
      'light.position'),
-    ('shading: ambient light left out', SHADING, 'Color total = ambient_lighting(scene, material);',
+    ('shading: ambient light left out', SHADING, 'Color total = ambient_lighting(scene, hit);',
      'Color total;'),
 
     ('shadow: nothing blocks a lamp', SHADING,
@@ -346,6 +348,42 @@ MUTATIONS = [
      'object.shape->intersect(ray, t_min, t_max).has_value()',
      'object.shape->intersect(ray, 0.0 * t_min, t_max).has_value()'),
     ('scene: every object must block a ray', SCENE, 'std::any_of', 'std::all_of'),
+
+    ('texture: left out of ambient light', SHADING, AMBIENT,
+     'material.color * material.ambient * scene.ambient_light'),
+    ('texture: left out of diffuse light', SHADING,
+     'const Color color = material.color_at(hit.hit.uv);', 'const Color color = material.color;'),
+    ('texture: replaces the colour', MATERIAL, 'color * texture->at(uv)', 'texture->at(uv)'),
+    ('texture: checkerboard starts with the second colour', TEXTURE, '== 0.0 ? first_ : second_',
+     '== 0.0 ? second_ : first_'),
+    ('texture: checkerboard has stripes', TEXTURE,
+     'square_at(uv.u, columns_) + square_at(uv.v, rows_)',
+     'square_at(uv.u, columns_) + 0.0 * square_at(uv.v, rows_)'),
+    ('texture: checkerboard on its side', TEXTURE,
+     'square_at(uv.u, columns_) + square_at(uv.v, rows_)',
+     'square_at(uv.u, rows_) + square_at(uv.v, columns_)'),
+    ('texture: checkerboard starts over at its far edges', TEXTURE, '0.0, squares - 1.0)',
+     '0.0, squares + 0.0)'),
+    ('texture: checkerboard starts over at its near edges', TEXTURE, '0.0, squares - 1.0)',
+     '-1.0, squares - 1.0)'),
+    ('texture: checkerboard without squares accepted', TEXTURE, 'columns < 1 || rows < 1',
+     'columns < 1 && rows < 1'),
+    ('texture: image upside down', TEXTURE, '1.0 - uv.v * repeat_up_', 'uv.v * repeat_up_'),
+    ('texture: image repeats from the top', TEXTURE, '(1.0 - uv.v * repeat_up_)',
+     '(1.0 - uv.v) * repeat_up_'),
+    ('texture: image mirrored', TEXTURE, 'uv.u * repeat_across_', '(1.0 - uv.u) * repeat_across_'),
+    ('texture: image does not repeat across', TEXTURE, 'uv.u * repeat_across_', 'uv.u'),
+    ('texture: image does not repeat up', TEXTURE, 'uv.v * repeat_up_', 'uv.v'),
+    ('texture: image off by half a pixel', TEXTURE, 'place - 0.5', 'place'),
+    ('texture: image not blended across', TEXTURE, 'column.share',
+     'column.share < 0.5 ? 0.0 : 1.0'),
+    ('texture: image not blended up', TEXTURE, 'row.share', 'row.share < 0.5 ? 0.0 : 1.0'),
+    ('texture: blending stops at an edge', TEXTURE, '(first + 1) % size',
+     'std::min(first + 1, size - 1)'),
+    ('texture: image does not go on past its start', TEXTURE,
+     'wrapped < 0.0 ? wrapped + size : wrapped', 'std::max(wrapped, 0.0)'),
+    ('texture: any number of repeats accepted', TEXTURE,
+     'repeat > 0.0 && repeat <= ImageTexture::max_repeat', 'repeat != 0.0'),
 
     ('image: bytes truncated instead of rounded', IMAGE,
      'std::lround(255.0 * std::clamp(value, 0.0, 1.0))',

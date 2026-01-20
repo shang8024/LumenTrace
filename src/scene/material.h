@@ -1,6 +1,10 @@
 #pragma once
 
 #include "math/color.h"
+#include "math/uv.h"
+#include "scene/texture.h"
+
+#include <memory>
 
 namespace lt {
 
@@ -15,6 +19,11 @@ struct Material {
     // How much of a mirror the surface is, from 0 to 1. The shading above makes
     // up the rest of its colour.
     double reflectivity = 0.0;
+
+    // Filters the colour above, if there is one.
+    std::shared_ptr<const Texture> texture{};
+
+    Color color_at(Uv uv) const { return texture ? color * texture->at(uv) : color; }
 };
 
 }  // namespace lt

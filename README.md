@@ -138,6 +138,8 @@ unnoticed. An error message gives the place in the file, such as
 - Mirror tests check where a flat mirror shows an object, how a mirror
   mixes its own colour with what it shows, and how many times a ray
   bounces between two mirrors.
+- A square with an image on it that fills the view must give the same image
+  back.
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
 - Scene files with a mistake of each kind must be refused with the place
@@ -156,7 +158,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 254 bugs on its list.
+tests catch all 274 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -170,7 +172,7 @@ python tools/mutation_check.py
 | `src/sampling` | Random numbers |
 | `src/image` | The image buffer and the sRGB curve |
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
-| `src/scene` | Camera, lights, materials, the scene and the built-in scenes |
+| `src/scene` | Camera, lights, textures, materials, the scene and the built-in scenes |
 | `src/render` | Shading, the integrators and the render loop |
 | `src/io` | Image files and scene files |
 | `src/app` | The command line |

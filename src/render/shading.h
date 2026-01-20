@@ -7,7 +7,7 @@
 namespace lt {
 
 // Light that reaches every surface equally.
-Color ambient_lighting(const Scene& scene, const Material& material);
+Color ambient_lighting(const Scene& scene, const SceneHit& hit);
 
 // Ambient light plus the light each lamp sends to the hit point and on to the
 // viewer, by the Phong model. A lamp hidden by something in the scene adds
