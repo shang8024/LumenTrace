@@ -11,6 +11,7 @@
 #include <memory>
 #include <numbers>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 
 using namespace lt;
@@ -78,6 +79,27 @@ Departures leave_surface(const Shape& shape, const Transform& placement, int cou
         result.self_hits += shape.intersect(leaving, 0.0, test::infinity) ? 1 : 0;
     }
     return result;
+}
+
+void expect_uv(Uv actual, Uv expected, const char* file, int line)
+{
+    if (!(std::abs(actual.u - expected.u) < 1e-12 && std::abs(actual.v - expected.v) < 1e-12)) {
+        std::ostringstream message;
+        message << "uv is (" << actual.u << ", " << actual.v << "), expected (" << expected.u
+                << ", " << expected.v << ")";
+        check::fail(file, line, message.str());
+    }
+}
+
+// The uv at a hit must be the two values given after it.
+#define CHECK_UV(uv, ...) expect_uv((uv), Uv{__VA_ARGS__}, __FILE__, __LINE__)
+
+// Where a ray that is certain to hit a shape does so.
+Uv uv_hit(const Shape& shape, const Ray& ray)
+{
+    const std::optional<Hit> hit = shape.intersect(ray, 0.0, 100.0);
+    REQUIRE(hit.has_value());
+    return hit->uv;
 }
 
 // The direction in which function grows fastest at a point, by central
@@ -383,6 +405,121 @@ TEST_CASE("cylinder: normals follow the surface through rotation and uneven scal
     }
     CHECK(wall_hits > 0);
     CHECK(cap_hits > 0);
+}
+
+TEST_CASE("uv: a picture goes around a sphere from pole to pole")
+{
+    const Sphere sphere(Transform{});
+    const auto toward = [&](Vec3 direction) { return uv_hit(sphere, {{0, 0, 0}, direction}); };
+    const double root3 = std::sqrt(3.0);
+    CHECK_UV(toward({0, 0, 1}), 0.5, 0.5);
+    CHECK_UV(toward({1, 0, 0}), 0.75, 0.5);
+    CHECK_UV(toward({-1, 0, 0}), 0.25, 0.5);
+    CHECK_UV(toward({1, 0, 1}), 0.625, 0.5);
+    CHECK_UV(toward({0, 1, 1}), 0.5, 0.75);                   // 45 degrees north.
+    CHECK_UV(toward({0, -1, root3}), 0.5, 1.0 / 3.0);         // 30 degrees south.
+    CHECK_UV(toward({root3, 2, 1}), 0.5 + 1.0 / 6.0, 0.75);   // 60 degrees east.
+    CHECK_NEAR(toward({0, 1, 0}).v, 1.0, 1e-12);
+    CHECK_NEAR(toward({0, -1, 0}).v, 0.0, 1e-12);
+
+    // The picture's edges meet at -z.
+    CHECK(toward({-1e-6, 0, -1}).u < 1e-6);
+    CHECK(toward({1e-6, 0, -1}).u > 1.0 - 1e-6);
+
+    // It makes no difference that the ray comes from outside.
+    CHECK_UV(uv_hit(sphere, {{5, 0, 5}, {-1, 0, -1}}), 0.625, 0.5);
+}
+
+TEST_CASE("uv: a picture covers a quad once")
+{
+    const Quad quad(Transform{});
+    for (const double side : {1.0, -1.0}) {
+        const auto at = [&](double x, double y) {
+            return uv_hit(quad, {{x, y, 3 * side}, {0, 0, -side}});
+        };
+        CHECK_UV(at(-1, -1), 0, 0);
+        CHECK_UV(at(1, -1), 1, 0);
+        CHECK_UV(at(-1, 1), 0, 1);
+        CHECK_UV(at(0.5, -0.2), 0.75, 0.4);
+    }
+}
+
+TEST_CASE("uv: a picture goes around a cylinder's wall and covers each cap")
+{
+    const Cylinder cylinder(Transform{});
+    const auto toward = [&](Vec3 direction) { return uv_hit(cylinder, {{0, 0, 0}, direction}); };
+    CHECK_UV(toward({0, 0, 1}), 0.5, 0.5);
+    CHECK_UV(toward({1, 0.5, 0}), 0.75, 0.75);
+    CHECK_UV(toward({-1, -0.8, 0}), 0.25, 0.1);
+    CHECK_UV(toward({0.3, 1, 0.2}), 0.65, 0.4);
+    CHECK_UV(toward({0.3, -1, 0.2}), 0.65, 0.6);
+
+    // The same from outside.
+    CHECK_UV(uv_hit(cylinder, {{5, 0.5, 0}, {-1, 0, 0}}), 0.75, 0.75);
+    CHECK_UV(uv_hit(cylinder, {{0.3, 5, 0.2}, {0, -1, 0}}), 0.65, 0.4);
+    CHECK_UV(uv_hit(cylinder, {{0.3, -5, 0.2}, {0, 1, 0}}), 0.65, 0.6);
+}
+
+TEST_CASE("uv: a transform takes the picture along")
+{
+    const Transform placement = Transform::translate({0.4, -0.3, -6}) * Transform::rotate_z(25) *
+                                Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6});
+    const auto expect_same = [&](const Shape& plain, const Shape& placed) {
+        for (const Vec3 target : {Vec3{0.1, 0.2, 0.3}, Vec3{-0.4, 0.3, 0.1}, Vec3{0.2, -0.5, 0}}) {
+            const Vec3 eye{1, 2, 5};
+            const Vec3 world_eye = placement.point_to_world(eye);
+            const Vec3 world_target = placement.point_to_world(target);
+            const Uv expected = uv_hit(plain, {eye, target - eye});
+            CHECK_UV(uv_hit(placed, {world_eye, world_target - world_eye}), expected.u, expected.v);
+        }
+    };
+    expect_same(Sphere(Transform{}), Sphere(placement));
+    expect_same(Cylinder(Transform{}), Cylinder(placement));
+    expect_same(Quad(Transform{}), Quad(placement));
+}
+
+TEST_CASE("uv: a picture is not mirrored when seen from outside")
+{
+    const Sphere sphere(Transform{});
+    const Cylinder cylinder(Transform{});
+    const Quad quad(Transform{});
+    for (const Shape* shape :
+         {static_cast<const Shape*>(&sphere), static_cast<const Shape*>(&cylinder),
+          static_cast<const Shape*>(&quad)}) {
+        Random random;
+        int checked = 0;
+        int mirrored = 0;
+        for (int i = 0; i < 4000; ++i) {
+            // Three rays close together: one, one to its right and one above it.
+            const Vec3 eye = 5.0 * random.unit_vector();
+            const Vec3 forward = normalized(0.7 * random.unit_vector() - eye);
+            const Vec3 right = normalized(cross(forward, random.unit_vector()));
+            const Vec3 up = cross(right, forward);
+            const auto hit = [&](Vec3 offset) {
+                return shape->intersect({eye + 1e-4 * offset, forward}, 0.0, 100.0);
+            };
+            const std::optional<Hit> here = hit({});
+            const std::optional<Hit> beside = hit(right);
+            const std::optional<Hit> above = hit(up);
+            if (!here || !beside || !above || !here->front_face) {
+                continue;
+            }
+
+            // Leave out the rim of a cylinder, and the line where a picture's
+            // edges meet.
+            const Uv across{beside->uv.u - here->uv.u, beside->uv.v - here->uv.v};
+            const Uv upward{above->uv.u - here->uv.u, above->uv.v - here->uv.v};
+            if (dot(here->normal, beside->normal) < 0.9 || dot(here->normal, above->normal) < 0.9 ||
+                std::abs(across.u) > 0.5 || std::abs(upward.u) > 0.5) {
+                continue;
+            }
+
+            ++checked;
+            mirrored += across.u * upward.v - across.v * upward.u > 0.0 ? 0 : 1;
+        }
+        CHECK(checked > 500);
+        CHECK(mirrored == 0);
+    }
 }
 
 TEST_CASE("spawn_ray: a ray leaving a surface does not hit it again")

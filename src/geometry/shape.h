@@ -2,6 +2,7 @@
 
 #include "math/ray.h"
 #include "math/transform.h"
+#include "math/uv.h"
 #include "math/vec3.h"
 
 #include <optional>
@@ -14,6 +15,7 @@ struct Hit {
     Vec3 point;
     Vec3 normal;  // Unit length, pointing out of the surface.
     bool front_face = true;  // False when the ray arrives from the inside.
+    Uv uv{};
 };
 
 // A surface defined in its own object space and placed by a transform.
@@ -32,6 +34,7 @@ protected:
     struct LocalHit {
         double t = 0.0;
         Vec3 normal;  // Object space, outward, any non-zero length.
+        Uv uv;
     };
 
     explicit Shape(const Transform& object_to_world);

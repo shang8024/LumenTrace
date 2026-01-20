@@ -156,7 +156,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 242 bugs on its list.
+tests catch all 254 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -200,6 +200,9 @@ folders above it in the table.
   which side the ray came from.
 - A point light does not fade with distance, and highlights take the
   colour of the light. Both follow the classic Phong model.
+- A hit has a place in the picture that covers the surface: `u` from 0 at
+  the left to 1 at the right, and `v` from 0 at the bottom to 1 at the top.
+  Seen from outside, the picture is not mirrored.
 - A pixel's samples lie one in each cell of a grid, at a random place. The
   random numbers depend only on the seed and the pixel, so the order of the
   pixels does not matter.

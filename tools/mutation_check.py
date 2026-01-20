@@ -43,6 +43,7 @@ CLI_HEADER = 'src/app/cli.h'
 PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
 RAY = 'src/math/ray.h'
+UV = 'src/math/uv.h'
 COLOR = 'src/math/color.h'
 RNG = 'src/sampling/rng.cpp'
 
@@ -235,7 +236,7 @@ MUTATIONS = [
     ('sphere: only the near root', SPHERE, ROOTS, '{(-half_b - root) / a}'),
     ('sphere: range includes its ends', SPHERE, 't > t_min && t < t_max',
      't >= t_min && t <= t_max'),
-    ('sphere: normal points inward', SPHERE, '.normal = ray.at(t)}', '.normal = -ray.at(t)}'),
+    ('sphere: normal points inward', SPHERE, '.normal = point,', '.normal = -point,'),
     ('sphere: negative radius accepted', SPHERE, 'if (!(radius > 0.0)) {',
      'if (radius == 0.0) {'),
     ('sphere: direction length ignored', SPHERE, 'half_b * half_b - a * c',
@@ -248,7 +249,7 @@ MUTATIONS = [
      'std::abs(point.x) >= 1.0 || std::abs(point.y) >= 1.0'),
     ('quad: unbounded in y', QUAD, QUAD_BOUNDS, 'std::abs(point.x) > 1.0'),
     ('quad: unbounded in x', QUAD, QUAD_BOUNDS, 'std::abs(point.y) > 1.0'),
-    ('quad: normal flipped', QUAD, '.normal = {0.0, 0.0, 1.0}}', '.normal = {0.0, 0.0, -1.0}}'),
+    ('quad: normal flipped', QUAD, '.normal = {0.0, 0.0, 1.0},', '.normal = {0.0, 0.0, -1.0},'),
     ('quad: far limit ignored', QUAD, QUAD_RANGE, 'if (!(t > t_min)) {'),
     ('quad: near limit ignored', QUAD, QUAD_RANGE, 'if (!(t < t_max)) {'),
 
@@ -263,8 +264,8 @@ MUTATIONS = [
      'wall->leave < caps->leave'),
     ('cylinder: cap normals point inward', CYLINDER, 'ray.direction.y > 0.0 ? 1.0 : -1.0',
      'ray.direction.y > 0.0 ? -1.0 : 1.0'),
-    ('cylinder: wall normal leans toward a cap', CYLINDER, 'Vec3{ray.at(t).x, 0.0, ray.at(t).z}',
-     'ray.at(t)'),
+    ('cylinder: wall normal leans toward a cap', CYLINDER, '.normal = {point.x, 0.0, point.z}',
+     '.normal = point'),
     ('cylinder: range includes its ends on the way in', CYLINDER,
      'enter > t_min && enter < t_max', 'enter >= t_min && enter <= t_max'),
     ('cylinder: range includes its ends on the way out', CYLINDER,
@@ -277,6 +278,22 @@ MUTATIONS = [
      'std::abs(ray.origin.y) <= infinity'),
     ('cylinder: caps in the wrong order for a falling ray', CYLINDER,
      'Span{std::min(bottom, top), std::max(bottom, top)}', 'Span{bottom, top}'),
+
+    ('uv: lost on the way out of object space', SHAPE, '.uv = local_hit->uv,', '.uv = {},'),
+    ('uv: pictures around an axis mirrored', UV, 'std::atan2(x, z)', 'std::atan2(-x, z)'),
+    ('uv: pictures around an axis start elsewhere', UV, 'std::atan2(x, z)', 'std::atan2(z, x)'),
+    ('uv: pictures go around an axis twice', UV, '(2.0 * std::numbers::pi)', 'std::numbers::pi'),
+    ('uv: sphere upside down', SPHERE, 'std::atan2(point.y, from_axis)',
+     'std::atan2(-point.y, from_axis)'),
+    ('uv: rows of a sphere at even heights', SPHERE,
+     '0.5 + std::atan2(point.y, from_axis) / std::numbers::pi',
+     '0.5 + 0.0 * from_axis + 0.5 * point.y'),
+    ('uv: quad mirrored', QUAD, '0.5 * (point.x + 1.0)', '0.5 * (1.0 - point.x)'),
+    ('uv: quad upside down', QUAD, '0.5 * (point.y + 1.0)', '0.5 * (1.0 - point.y)'),
+    ('uv: cylinder wall upside down', CYLINDER, '0.5 * (point.y + 1.0)', '0.5 * (1.0 - point.y)'),
+    ('uv: cylinder cap mirrored', CYLINDER, '0.5 * (point.x + 1.0)', '0.5 * (1.0 - point.x)'),
+    ('uv: both cylinder caps the same', CYLINDER, '1.0 - y * point.z', '1.0 - point.z'),
+    ('uv: cylinder caps upside down', CYLINDER, '1.0 - y * point.z', '1.0 + y * point.z'),
 
     ('transform: normals use the inverse without the transpose', TRANSFORM,
      'return inverse_[0] * normal.x + inverse_[1] * normal.y + inverse_[2] * normal.z;',

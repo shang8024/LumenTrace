@@ -2,10 +2,18 @@
 
 #include <cmath>
 #include <initializer_list>
+#include <numbers>
 #include <stdexcept>
 
 namespace lt {
 namespace {
+
+Uv uv_at(Vec3 point)
+{
+    const double from_axis = std::sqrt(point.x * point.x + point.z * point.z);
+    return {u_around_y_axis(point.x, point.z),
+            0.5 + std::atan2(point.y, from_axis) / std::numbers::pi};
+}
 
 Transform placement(Vec3 center, double radius)
 {
@@ -45,7 +53,8 @@ std::optional<Shape::LocalHit> Sphere::intersect_local(const Ray& ray, double t_
     for (const double t : {(-half_b - root) / a, (-half_b + root) / a}) {
         if (t > t_min && t < t_max) {
             // On a unit sphere the outward normal is the point itself.
-            return LocalHit{.t = t, .normal = ray.at(t)};
+            const Vec3 point = ray.at(t);
+            return LocalHit{.t = t, .normal = point, .uv = uv_at(point)};
         }
     }
 

@@ -21,6 +21,7 @@ std::optional<Hit> Shape::intersect(const Ray& ray, double t_min, double t_max) 
         .point = ray.at(local_hit->t),
         .normal = normal,
         .front_face = dot(ray.direction, normal) < 0.0,
+        .uv = local_hit->uv,
     };
 }
 

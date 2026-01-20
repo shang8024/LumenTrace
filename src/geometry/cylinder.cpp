@@ -75,19 +75,28 @@ std::optional<Shape::LocalHit> Cylinder::intersect_local(const Ray& ray, double 
         return std::nullopt;
     }
 
-    const auto wall_normal = [&](double t) { return Vec3{ray.at(t).x, 0.0, ray.at(t).z}; };
-    const Vec3 leaving_cap_normal{0.0, ray.direction.y > 0.0 ? 1.0 : -1.0, 0.0};
+    const auto wall_hit = [&](double t) {
+        const Vec3 point = ray.at(t);
+        return LocalHit{.t = t,
+                        .normal = {point.x, 0.0, point.z},
+                        .uv = {u_around_y_axis(point.x, point.z), 0.5 * (point.y + 1.0)}};
+    };
+
+    // The cap is at y = 1 or at y = -1.
+    const auto cap_hit = [&](double t, double y) {
+        const Vec3 point = ray.at(t);
+        return LocalHit{.t = t,
+                        .normal = {0.0, y, 0.0},
+                        .uv = {0.5 * (point.x + 1.0), 0.5 * (1.0 - y * point.z)}};
+    };
 
     // A hit on the rim belongs to the wall.
+    const double far_cap = ray.direction.y > 0.0 ? 1.0 : -1.0;
     if (enter > t_min && enter < t_max) {
-        const bool through_wall = wall->enter >= caps->enter;
-        return LocalHit{.t = enter,
-                        .normal = through_wall ? wall_normal(enter) : -leaving_cap_normal};
+        return wall->enter >= caps->enter ? wall_hit(enter) : cap_hit(enter, -far_cap);
     }
     if (leave > t_min && leave < t_max) {
-        const bool through_wall = wall->leave <= caps->leave;
-        return LocalHit{.t = leave,
-                        .normal = through_wall ? wall_normal(leave) : leaving_cap_normal};
+        return wall->leave <= caps->leave ? wall_hit(leave) : cap_hit(leave, far_cap);
     }
 
     return std::nullopt;
