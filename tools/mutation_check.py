@@ -44,6 +44,7 @@ PRESETS = 'src/scene/presets.cpp'
 VEC3 = 'src/math/vec3.h'
 RAY = 'src/math/ray.h'
 COLOR = 'src/math/color.h'
+RNG = 'src/sampling/rng.cpp'
 
 AMBIENT = 'material.color * material.ambient * scene.ambient_light'
 NORMAL_COLOR = '{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)}'
@@ -565,6 +566,14 @@ Camera'''),
     ('ray: step forgets that a coordinate can be negative', RAY, ', std::abs(point.z)}',
      ', point.z}'),
     ('ray: step too large', RAY, 'side * 1e-9 * size', 'side * 1e-4 * size'),
+
+    ('rng: seed ignored', RNG, 'state_ += seed;', ';'),
+    ('rng: stream ignored', RNG, '(stream << 1) | 1', '(0 * stream) | 1'),
+    ('rng: the numbers come from the next state', RNG, 'const std::uint64_t state = state_;',
+     'const std::uint64_t state = state_ * 6364136223846793005u + increment_;'),
+    ('rng: bits not rotated', RNG, 'std::rotr(shifted, static_cast<int>(state >> 59))', 'shifted'),
+    ('rng: uniform numbers stop at a half', RNG, '/ 4294967296.0', '/ 8589934592.0'),
+    ('rng: seeds not scrambled', RNG, 'bits ^ (bits >> 31)', 'bits'),
 
     ('color: product mixes channels', COLOR, 'return {a.r * b.r, a.g * b.g, a.b * b.b};',
      'return {a.r * b.r, a.g * b.b, a.b * b.g};'),

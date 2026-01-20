@@ -47,6 +47,7 @@ add_library(lumentrace_core STATIC
     src/render/integrator.cpp
     src/render/renderer.cpp
     src/render/shading.cpp
+    src/sampling/rng.cpp
     src/scene/camera.cpp
     src/scene/presets.cpp
     src/scene/scene.cpp
@@ -76,6 +77,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_math.cpp
         tests/test_render.cpp
+        tests/test_sampling.cpp
         tests/test_scene_file.cpp
         tests/test_shading.cpp
         tests/test_shapes.cpp
