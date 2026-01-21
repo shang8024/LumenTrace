@@ -451,8 +451,19 @@ MUTATIONS = [
     ('image file: PNG rejected', IMAGE_FILE, 'extension == ".png" || ', ''),
     ('image file: PNG name gives a PPM file', IMAGE_FILE, 'write_png(path, image)',
      'write_ppm(path, image)'),
+    ('image file: PNG images cannot be read', IMAGE_FILE, 'return read_png(path);',
+     'return read_ppm(path);'),
+    ('image file: PPM images cannot be read', IMAGE_FILE, 'return read_ppm(path);',
+     'return read_png(path);'),
+    ('image file: any image is read as PPM', IMAGE_FILE,
+     '''    if (extension == ".ppm") {
+        return read''',
+     '''    if (extension != ".png") {
+        return read'''),
     ('image file: unknown format ignored', IMAGE_FILE,
-     'throw std::runtime_error(path.string() + ": unsupported image format");', ''),
+     '''    } else {
+        fail_unsupported(path);
+    }''', '    }'),
 
     ('scene file: camera looks along its target', SCENE_FILE, 'target - position, up',
      'target, up'),
@@ -493,16 +504,16 @@ MUTATIONS = [
      'Transform::rotate_z(degrees->number())'),
     ('scene file: rotate_z turns about x', SCENE_FILE, 'Transform::rotate_z(degrees->number())',
      'Transform::rotate_x(degrees->number())'),
-    ('scene file: any number of axes accepted', SCENE_FILE, 'if (axis.size() != 3) {',
-     'if (axis.size() < 2) {'),
+    ('scene file: lists that are too long accepted', SCENE_FILE, 'value_->size() != count',
+     'value_->size() < count'),
     ('scene file: transform ignored', SCENE_FILE, 'steps ? read_transform(*steps) : Transform{}',
      'Transform{}'),
     ('scene file: any version accepted', SCENE_FILE, 'version.number() != 1.0',
      'version.number() == 0.0'),
     ('scene file: any light accepted', SCENE_FILE, 'if (type.text() != "point") {',
      'if (type.text().empty()) {'),
-    ('scene file: unknown material accepted', SCENE_FILE, 'name.fail("there is no material',
-     '(void)("there is no material'),
+    ('scene file: unknown names accepted', SCENE_FILE, 'name.fail("there is no " +',
+     '(void)("there is no " +'),
     ('scene file: cylinder loads as a sphere', SCENE_FILE, 'std::make_unique<Cylinder>(placement)',
      'std::make_unique<Sphere>(placement)'),
     ('scene file: places leave out the parent', SCENE_FILE,
@@ -514,16 +525,25 @@ MUTATIONS = [
     ('scene file: vectors of other lengths accepted', SCENE_FILE, 'value_->size() == 3 &&',
      'value_->size() >= 1 &&'),
     ('scene file: impossible values lose their place', SCENE_FILE,
-     '''        node.fail(error.what());
-    }
-}
-
-Camera''',
-     '''        throw std::runtime_error(error.what());
-    }
-}
-
-Camera'''),
+     'node.fail(error.what());', 'throw std::runtime_error(error.what());'),
+    ('scene file: texture ignored', SCENE_FILE,
+     'material.texture = find_named(textures, "texture", *texture);',
+     'static_cast<void>(find_named(textures, "texture", *texture));'),
+    ('scene file: colours of a checkerboard swapped', SCENE_FILE,
+     'colors[0].color(), colors[1].color()', 'colors[1].color(), colors[0].color()'),
+    ('scene file: columns of a checkerboard ignored', SCENE_FILE,
+     'squares[0].whole_number_from_1()', 'squares[1].whole_number_from_1()'),
+    ('scene file: fractions of a square accepted', SCENE_FILE,
+     ' || number() != std::floor(number())', ''),
+    ('scene file: no squares accepted', SCENE_FILE, 'number() < 1.0 ||', 'number() < 0.0 ||'),
+    ('scene file: any number of squares accepted', SCENE_FILE, 'number() > largest',
+     'number() > 2.0 * largest'),
+    ('scene file: repeat across ignored', SCENE_FILE, 'across = numbers[0].number();',
+     'numbers[0].number();'),
+    ('scene file: images in the current folder', SCENE_FILE, 'folder / utf8_name',
+     'std::filesystem::path(utf8_name)'),
+    ('scene file: image errors lose their place', SCENE_FILE,
+     '''        file.fail(error.what());''', '''        throw std::runtime_error(error.what());'''),
     ('scene file: errors do not name the file', SCENE_FILE,
      'throw std::runtime_error(path.string() + ": " + error.what());',
      'throw std::runtime_error(error.what());'),

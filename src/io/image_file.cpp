@@ -8,6 +8,14 @@
 #include <string>
 
 namespace lt {
+namespace {
+
+[[noreturn]] void fail_unsupported(const std::filesystem::path& path)
+{
+    throw std::runtime_error(path.string() + ": unsupported image format");
+}
+
+}  // namespace
 
 bool is_image_file(const std::filesystem::path& path)
 {
@@ -23,8 +31,20 @@ void write_image(const std::filesystem::path& path, const Image& image)
     } else if (extension == ".ppm") {
         write_ppm(path, image);
     } else {
-        throw std::runtime_error(path.string() + ": unsupported image format");
+        fail_unsupported(path);
     }
+}
+
+Image read_image(const std::filesystem::path& path)
+{
+    const std::string extension = lowercase_extension(path);
+    if (extension == ".png") {
+        return read_png(path);
+    }
+    if (extension == ".ppm") {
+        return read_ppm(path);
+    }
+    fail_unsupported(path);
 }
 
 }  // namespace lt

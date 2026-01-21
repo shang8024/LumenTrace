@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "camera": { "position": [0, 2.4, 6], "look_at": [0, 0.75, 0], "fov": 38 },
+  "background": [0.35, 0.50, 0.70],
+  "textures": {
+    "tiles": {
+      "type": "checkerboard", "colors": [[0.80, 0.78, 0.72], [0.10, 0.11, 0.13]],
+      "squares": [12, 8]
+    },
+    "bricks": { "type": "image", "file": "textures/bricks.png", "repeat": [4, 2] },
+    "planet": { "type": "image", "file": "textures/planet.png" },
+    "label": { "type": "image", "file": "textures/label.png" }
+  },
+  "materials": {
+    "floor": { "texture": "tiles", "ambient": 0.15, "diffuse": 0.70, "reflectivity": 0.15 },
+    "wall": { "texture": "bricks", "ambient": 0.20, "diffuse": 0.80 },
+    "planet": {
+      "texture": "planet", "ambient": 0.15, "diffuse": 0.90, "specular": 0.25, "shininess": 40
+    },
+    "can": { "texture": "label", "ambient": 0.15, "diffuse": 0.85, "specular": 0.20 },
+    "metal": {
+      "color": [0.55, 0.55, 0.58], "ambient": 0.15, "diffuse": 0.50, "specular": 0.80,
+      "shininess": 100, "reflectivity": 0.50
+    },
+    "mirror": {
+      "color": [0.80, 0.80, 0.85], "ambient": 0.10, "diffuse": 0.20, "specular": 0.90,
+      "shininess": 300, "reflectivity": 0.85
+    }
+  },
+  "lights": [
+    { "type": "point", "position": [-3.5, 5.0, 4.5], "intensity": [0.85, 0.82, 0.76] },
+    { "type": "point", "position": [4.0, 3.5, 4.0], "intensity": [0.28, 0.30, 0.36] }
+  ],
+  "objects": [
+    {
+      "shape": "quad",
+      "material": "floor",
+      "transform": [{ "scale": [4.8, 3.2, 1] }, { "rotate_x": -90 }, { "translate": [0, 0, 0.7] }]
+    },
+    {
+      "shape": "quad",
+      "material": "wall",
+      "transform": [{ "scale": [4.8, 2.4, 1] }, { "translate": [0, 2.4, -2.5] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "planet",
+      "transform": [
+        { "rotate_y": 20 },
+        { "rotate_z": -23 },
+        { "scale": 0.85 },
+        { "translate": [-1.55, 0.85, 0.2] }
+      ]
+    },
+    {
+      "shape": "cylinder",
+      "material": "can",
+      "transform": [{ "scale": [0.62, 0.82, 0.62] }, { "translate": [0.25, 0.82, -0.5] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "metal",
+      "transform": [{ "scale": [0.64, 0.03, 0.64] }, { "translate": [0.25, 1.66, -0.5] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "mirror",
+      "transform": [{ "scale": 0.6 }, { "translate": [1.65, 0.6, 0.7] }]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 #include "support.h"
 
+#include "io/png.h"
+#include "io/ppm.h"
 #include "io/scene_file.h"
 #include "math/ray.h"
 #include "render/integrator.h"
@@ -7,6 +9,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -74,6 +77,38 @@ std::string changed(const std::string& old_text, const std::string& new_text)
 std::string error_after(const std::string& old_text, const std::string& new_text)
 {
     return load_error(changed(old_text, new_text));
+}
+
+// The whole file with a texture, which covers the cylinder.
+std::string textured(const std::string& texture)
+{
+    std::string text = changed(R"("plain": {})", R"("plain": {"texture": "a"})");
+    return text.insert(text.find(R"("materials")"), R"("textures": {"a": )" + texture + "}, ");
+}
+
+// The colours of that texture at some places from left to right, at one height.
+// Each colour is one of red, green, blue and white, and becomes one letter.
+std::string texture_letters(const std::string& texture, double v, std::initializer_list<double> us)
+{
+    const Scene scene = load_text(textured(texture));
+    REQUIRE(scene.objects.at(1).material.texture != nullptr);
+    std::string letters;
+    for (const double u : us) {
+        const Color color = scene.objects.at(1).material.texture->at({u, v});
+        letters += color.r > 0.99 ? (color.g > 0.99 ? 'w' : 'r') : (color.g > 0.99 ? 'g' : 'b');
+    }
+    return letters;
+}
+
+// An image with red and green at the top, and blue and white at the bottom.
+Image four_colors()
+{
+    Image image(2, 2);
+    image.at(0, 0) = {1, 0, 0};
+    image.at(1, 0) = {0, 1, 0};
+    image.at(0, 1) = {0, 0, 1};
+    image.at(1, 1) = {1, 1, 1};
+    return image;
 }
 
 // How far along a ray an object is, when the object is placed by these steps.
@@ -192,6 +227,103 @@ TEST_CASE("scene file: each kind of step does what its name says")
     CHECK_NEAR(distance("quad", leaning, {{2.8, -0.9, 5}, {0, 0, -1}}), -1.0, 0.0);
 }
 
+TEST_CASE("scene file: a checkerboard covers the objects that use it")
+{
+    const std::string board =
+        R"({"type": "checkerboard", "colors": [[1, 0, 0], [0, 0, 1]], "squares": [3, 2]})";
+    CHECK(texture_letters(board, 0.25, {0.1, 0.5, 0.9}) == "rbr");
+    CHECK(texture_letters(board, 0.75, {0.1, 0.5, 0.9}) == "brb");
+
+    const Scene scene = load_text(textured(board));
+    CHECK(scene.objects.at(0).material.texture == nullptr);
+}
+
+TEST_CASE("scene file: an image covers the objects that use it")
+{
+    // The centres of the image's pixels are a quarter from its edges.
+    write_png(test::output_path("texture.png"), four_colors());
+    const std::string once = R"({"type": "image", "file": "texture.png"})";
+    CHECK(texture_letters(once, 0.75, {0.25, 0.75}) == "rg");
+    CHECK(texture_letters(once, 0.25, {0.25, 0.75}) == "bw");
+
+    const std::string twice = R"({"type": "image", "file": "texture.png", "repeat": [2, 1]})";
+    CHECK(texture_letters(twice, 0.75, {0.125, 0.375, 0.625, 0.875}) == "rgrg");
+    CHECK(texture_letters(twice, 0.25, {0.125, 0.375, 0.625, 0.875}) == "bwbw");
+
+    write_ppm(test::output_path("texture.ppm"), four_colors());
+    CHECK(texture_letters(R"({"type": "image", "file": "texture.ppm"})", 0.75, {0.25, 0.75}) ==
+          "rg");
+}
+
+TEST_CASE("scene file: the name of an image starts from the scene file's folder")
+{
+    std::filesystem::create_directories(test::output_path("folder"));
+    write_png(test::output_path("folder/texture-inside.png"), four_colors());
+    CHECK(texture_letters(R"({"type": "image", "file": "folder/texture-inside.png"})", 0.75,
+                          {0.25, 0.75}) == "rg");
+
+    // The character is written by its number in the file too.
+    write_png(test::output_path("") / u8"texture-\u56fe.png", four_colors());
+    CHECK(texture_letters("{\"type\": \"image\", \"file\": \"texture-\\u56fe.png\"}", 0.75,
+                          {0.25, 0.75}) == "rg");
+}
+
+TEST_CASE("scene file: a texture with a mistake is reported with its place")
+{
+    const auto error_with = [](const std::string& texture) {
+        return load_error(textured(texture));
+    };
+    CHECK(error_with("3") == "textures.a: missing key 'type'");
+    CHECK(error_with(R"({"file": "texture.png"})") == "textures.a: missing key 'type'");
+    CHECK(error_with(R"({"type": "marble"})") ==
+          "textures.a.type: unknown texture 'marble'; expected checkerboard or image");
+    CHECK(error_after(R"("plain": {})", R"("plain": {"texture": "b"})") ==
+          "materials.plain.texture: there is no texture 'b'");
+
+    const auto board = [&](const std::string& rest) {
+        return error_with(R"({"type": "checkerboard", )" + rest + "}");
+    };
+    const std::string colors = R"("colors": [[1, 0, 0], [0, 0, 1]], )";
+    const std::string whole = "textures.a.squares[1]: expected a whole number from 1 to 10000";
+    CHECK(board(colors + R"("squares": [1, 10000])").empty());
+    CHECK(board(colors + R"("squares": [8, 0])") == whole);
+    CHECK(board(colors + R"("squares": [8, 10001])") == whole);
+    CHECK(board(colors + R"("squares": [8, 2.5])") == whole);
+    CHECK(board(colors + R"("squares": [8, "8"])") == whole);
+    CHECK(board(colors + R"("squares": [8])") == "textures.a.squares: expected 2 numbers");
+    CHECK(board(colors + R"("squares": [8, 8, 8])") == "textures.a.squares: expected 2 numbers");
+    CHECK(board(colors + R"("squares": 8)") == "textures.a.squares: expected 2 numbers");
+    CHECK(board(colors + R"("squares": [8, 8], "file": "a.png")") ==
+          "textures.a: unknown key 'file'");
+    CHECK(board(R"("squares": [8, 8])") == "textures.a: missing key 'colors'");
+    CHECK(board(R"("colors": [1, 0, 0], "squares": [8, 8])") ==
+          "textures.a.colors: expected 2 colors");
+    CHECK(board(R"("colors": [[1, 0, 0], [0, 0]], "squares": [8, 8])") ==
+          "textures.a.colors[1]: expected 3 numbers that are not negative");
+
+    write_png(test::output_path("texture.png"), four_colors());
+    test::write_file(test::output_path("broken.png"), "not an image");
+    const auto image = [&](const std::string& rest) {
+        return error_with(R"({"type": "image", )" + rest + "}");
+    };
+    CHECK(image(R"("file": "texture.png", "repeat": [0.5, 10000])").empty());
+    CHECK(image(R"("repeat": [1, 1])") == "textures.a: missing key 'file'");
+    CHECK(image(R"("file": "texture.png", "squares": [8, 8])") ==
+          "textures.a: unknown key 'squares'");
+    CHECK(image(R"("file": "texture.png", "repeat": [0, 1])") ==
+          "textures.a: A texture must repeat more than 0 and at most 10000 times");
+    CHECK(image(R"("file": "texture.png", "repeat": 2)") ==
+          "textures.a.repeat: expected 2 numbers");
+    CHECK(image(R"("file": "texture.png", "repeat": [2, "2"])") ==
+          "textures.a.repeat[1]: expected a number");
+    CHECK(image(R"("file": "texture.jpg")").ends_with("texture.jpg: unsupported image format"));
+    for (const std::string file : {"no-such.png", "broken.png"}) {
+        const std::string error = image(R"("file": ")" + file + "\"");
+        CHECK(error.starts_with("textures.a.file: "));
+        CHECK(error.find(file) != std::string::npos);
+    }
+}
+
 TEST_CASE("scene file: a key that is missing is reported with its place")
 {
     CHECK(error_after(R"("version": 1,)", "") == "missing key 'version'");
@@ -305,7 +437,7 @@ TEST_CASE("scene file: text that is not JSON is reported with its line")
     CHECK(error_after("[1, 2, 8]", nested) == "camera.position: expected 3 numbers");
 }
 
-TEST_CASE("scene file: the files for the built-in scenes give the same images")
+TEST_CASE("scene file: the files in the scenes folder match their reference images")
 {
     const struct {
         std::string_view file;
@@ -318,6 +450,7 @@ TEST_CASE("scene file: the files for the built-in scenes give the same images")
         {"primitives.json", "ambient", "primitives-64.ppm"},
         {"lights.json", "phong", "lights-phong-64.ppm"},
         {"mirror.json", "whitted", "mirror-whitted-64.ppm"},
+        {"textures.json", "whitted", "textures-whitted-64.ppm"},
     };
     for (const auto& [file, integrator, golden] : scenes) {
         const Scene scene = load_scene(test::scene_path(file));

@@ -4,11 +4,14 @@
 #include "geometry/quad.h"
 #include "geometry/sphere.h"
 #include "io/files.h"
+#include "io/image_file.h"
 #include "math/transform.h"
+#include "scene/texture.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <map>
@@ -24,6 +27,9 @@ namespace lt {
 namespace {
 
 using Json = nlohmann::json;
+
+// The textures of a file by name.
+using Textures = std::map<std::string, std::shared_ptr<const Texture>>;
 
 // A value in the file, together with the place where it is. The functions that
 // read it report that place when the value is not what they expect.
@@ -73,6 +79,16 @@ public:
         return result;
     }
 
+    // The elements of an array that has a given number of them. what says what
+    // they are.
+    std::vector<Node> elements(std::size_t count, const std::string& what) const
+    {
+        if (!value_->is_array() || value_->size() != count) {
+            fail("expected " + std::to_string(count) + " " + what);
+        }
+        return elements();
+    }
+
     std::optional<Node> find(const std::string& key) const
     {
         const auto member = value_->find(key);
@@ -114,6 +130,16 @@ public:
             fail("expected a number from 0 to 1");
         }
         return number();
+    }
+
+    int whole_number_from_1() const
+    {
+        const double largest = 10000.0;
+        if (!is_number() || number() != std::floor(number()) || number() < 1.0 ||
+            number() > largest) {
+            fail("expected a whole number from 1 to 10000");
+        }
+        return static_cast<int>(number());
     }
 
     std::string text() const
@@ -171,6 +197,18 @@ auto make_from(const Node& node, Make make)
     }
 }
 
+// The one of some things that a node names. kind says what they are.
+template <typename Thing>
+Thing find_named(const std::map<std::string, Thing>& things, const std::string& kind,
+                 const Node& name)
+{
+    const auto found = things.find(name.text());
+    if (found == things.end()) {
+        name.fail("there is no " + kind + " '" + name.text() + "'");
+    }
+    return found->second;
+}
+
 Camera read_camera(const Node& node)
 {
     node.allow_keys({"position", "look_at", "up", "fov"});
@@ -183,12 +221,62 @@ Camera read_camera(const Node& node)
     });
 }
 
-Material read_material(const Node& node)
+std::shared_ptr<const Texture> read_checkerboard(const Node& node)
 {
-    node.allow_keys({"color", "ambient", "diffuse", "specular", "shininess", "reflectivity"});
+    node.allow_keys({"type", "colors", "squares"});
+    const std::vector<Node> colors = node.at("colors").elements(2, "colors");
+    const std::vector<Node> squares = node.at("squares").elements(2, "numbers");
+    return std::make_shared<Checkerboard>(colors[0].color(), colors[1].color(),
+                                          squares[0].whole_number_from_1(),
+                                          squares[1].whole_number_from_1());
+}
+
+// folder is the one that the names of files start from.
+std::shared_ptr<const Texture> read_image_texture(const Node& node,
+                                                  const std::filesystem::path& folder)
+{
+    node.allow_keys({"type", "file", "repeat"});
+    double across = 1.0;
+    double up = 1.0;
+    if (const std::optional<Node> repeat = node.find("repeat")) {
+        const std::vector<Node> numbers = repeat->elements(2, "numbers");
+        across = numbers[0].number();
+        up = numbers[1].number();
+    }
+
+    const Node file = node.at("file");
+    const std::string name = file.text();
+    const std::u8string utf8_name(name.begin(), name.end());
+    const std::filesystem::path path = folder / utf8_name;
+    try {
+        return std::make_shared<ImageTexture>(read_image(path), across, up);
+    } catch (const std::runtime_error& error) {
+        file.fail(error.what());
+    }
+}
+
+std::shared_ptr<const Texture> read_texture(const Node& node, const std::filesystem::path& folder)
+{
+    const Node type = node.at("type");
+    if (type.text() == "checkerboard") {
+        return read_checkerboard(node);
+    }
+    if (type.text() == "image") {
+        return make_from(node, [&] { return read_image_texture(node, folder); });
+    }
+    type.fail("unknown texture '" + type.text() + "'; expected checkerboard or image");
+}
+
+Material read_material(const Node& node, const Textures& textures)
+{
+    node.allow_keys(
+        {"color", "texture", "ambient", "diffuse", "specular", "shininess", "reflectivity"});
     Material material;
     if (const std::optional<Node> color = node.find("color")) {
         material.color = color->color();
+    }
+    if (const std::optional<Node> texture = node.find("texture")) {
+        material.texture = find_named(textures, "texture", *texture);
     }
     if (const std::optional<Node> ambient = node.find("ambient")) {
         material.ambient = ambient->number_not_negative();
@@ -249,11 +337,7 @@ Transform read_transform_step(const Node& node)
         return Transform::rotate_z(degrees->number());
     }
 
-    const Node axes = node.at("axes");
-    const std::vector<Node> axis = axes.elements();
-    if (axis.size() != 3) {
-        axes.fail("expected 3 axes");
-    }
+    const std::vector<Node> axis = node.at("axes").elements(3, "axes");
     return Transform::from_axes(axis[0].vector(), axis[1].vector(), axis[2].vector());
 }
 
@@ -282,10 +366,10 @@ std::unique_ptr<Shape> make_shape(const Node& name, const Transform& placement)
     name.fail("unknown shape '" + shape + "'; expected sphere, cylinder or quad");
 }
 
-Scene read_scene(const Node& root)
+Scene read_scene(const Node& root, const std::filesystem::path& folder)
 {
-    root.allow_keys(
-        {"version", "camera", "background", "ambient_light", "materials", "lights", "objects"});
+    root.allow_keys({"version", "camera", "background", "ambient_light", "textures", "materials",
+                     "lights", "objects"});
     if (const Node version = root.at("version"); version.number() != 1.0) {
         version.fail("expected 1, the only version there is");
     }
@@ -304,24 +388,26 @@ Scene read_scene(const Node& root)
         }
     }
 
+    Textures textures;
+    if (const std::optional<Node> list = root.find("textures")) {
+        for (const auto& [name, texture] : list->members()) {
+            textures.emplace(name, read_texture(texture, folder));
+        }
+    }
+
     std::map<std::string, Material> materials;
     if (const std::optional<Node> list = root.find("materials")) {
         for (const auto& [name, material] : list->members()) {
-            materials.emplace(name, read_material(material));
+            materials.emplace(name, read_material(material, textures));
         }
     }
 
     for (const Node& object : root.at("objects").elements()) {
         object.allow_keys({"shape", "material", "transform"});
-        const Node name = object.at("material");
-        const auto material = materials.find(name.text());
-        if (material == materials.end()) {
-            name.fail("there is no material '" + name.text() + "'");
-        }
-
+        const Material material = find_named(materials, "material", object.at("material"));
         const std::optional<Node> steps = object.find("transform");
         const Transform placement = steps ? read_transform(*steps) : Transform{};
-        scene.add(make_shape(object.at("shape"), placement), material->second);
+        scene.add(make_shape(object.at("shape"), placement), material);
     }
     return scene;
 }
@@ -341,7 +427,7 @@ Scene load_scene(const std::filesystem::path& path)
     const std::string text = read_file(path);
     try {
         const Json json = Json::parse(text);
-        return read_scene(Node{json, ""});
+        return read_scene(Node{json, ""}, path.parent_path());
     } catch (const Json::exception& error) {
         throw std::runtime_error(path.string() + ": " + plain_message(error));
     } catch (const std::runtime_error& error) {

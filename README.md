@@ -1,13 +1,15 @@
 # LumenTrace
 
+![A globe, a can with a label and a mirror ball on a chequered floor](docs/images/textures.png)
+
 LumenTrace is a CPU ray tracer written in C++20. It grows one feature at
 a time, and each feature comes with tests that check it against results
 worked out by hand.
 
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
-lit by ambient light and by point lights that cast shadows, and they can
-be mirrors.
+lit by ambient light and by point lights that cast shadows. They can be
+mirrors, and images or checkerboards can cover them.
 
 ## Build
 
@@ -36,8 +38,8 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene mirror --width 960 --height 640 --samples 16 --output mirror.png
-lumentrace --scene scenes/lights.json --output lights.png
+lumentrace --scene scenes/textures.json --width 960 --height 640 --samples 16 --output textures.png
+lumentrace --scene mirror --output mirror.png
 lumentrace --scene sphere --size 256 --output sphere.png
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
 ```
@@ -66,6 +68,8 @@ diffuse light, highlights and shadows from the scene's point lights.
 surface faces as a colour, which makes mistakes in the geometry easy to
 see.
 
+The first command above makes the picture at the top of this page.
+
 The exit status is 0 on success, 2 if the command line is wrong and 1 if
 anything else fails. The output file is written only after rendering
 succeeds.
@@ -73,15 +77,18 @@ succeeds.
 ## Scene files
 
 A scene file is a JSON file. The folder `scenes` has one for each
-built-in scene.
+built-in scene, and `textures.json`.
 
 ```json
 {
   "version": 1,
   "camera": { "position": [0, 2, 6], "look_at": [0, 0.5, 0], "fov": 40 },
   "background": [0.3, 0.5, 0.7],
+  "textures": {
+    "tiles": { "type": "checkerboard", "colors": [[1, 1, 1], [0.2, 0.2, 0.2]], "squares": [8, 8] }
+  },
   "materials": {
-    "floor": { "color": [0.6, 0.6, 0.6], "ambient": 0.1, "diffuse": 0.8 },
+    "floor": { "color": [0.6, 0.6, 0.6], "texture": "tiles", "ambient": 0.1, "diffuse": 0.8 },
     "ball": { "color": [0.9, 0.4, 0.1], "ambient": 0.1, "diffuse": 0.7, "specular": 0.5 }
   },
   "lights": [
@@ -100,9 +107,10 @@ built-in scene.
 
 | Part | Keys |
 | --- | --- |
-| The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `materials` and `lights` can be left out |
+| The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out |
-| A material | `color` (white), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32) and `reflectivity` (0). Each can be left out, and then has the value given here |
+| A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out |
+| A material | `color` (white), `texture`, the name of one that filters the colour (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32) and `reflectivity` (0). Each can be left out, and then has the value given here |
 | A light | `type`, which is `point`, and `position`. `intensity` is white if left out |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
 
@@ -143,8 +151,8 @@ unnoticed. An error message gives the place in the file, such as
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
 - Scene files with a mistake of each kind must be refused with the place
-  of the mistake. The files in `scenes` must give the same images as the
-  built-in scenes.
+  of the mistake. The files for the built-in scenes must give the same
+  images as the scenes themselves.
 - PNG files are written and read back for every value a byte can have, and
   the reader is given a file made by another program and damaged files.
 - With several samples to a pixel, a pixel that an edge crosses must get the
@@ -158,7 +166,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 274 bugs on its list.
+tests catch all 286 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -176,10 +184,11 @@ python tools/mutation_check.py
 | `src/render` | Shading, the integrators and the render loop |
 | `src/io` | Image files and scene files |
 | `src/app` | The command line |
-| `scenes` | Scene files |
+| `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness and the reference images |
 | `tools` | The mutation check |
 | `cmake` | The libraries the build downloads |
+| `docs` | The picture at the top |
 
 Everything except `main` is in the library `lumentrace_core`, so the
 tests link the same code the program runs. A folder uses only the
@@ -205,6 +214,8 @@ folders above it in the table.
 - A hit has a place in the picture that covers the surface: `u` from 0 at
   the left to 1 at the right, and `v` from 0 at the bottom to 1 at the top.
   Seen from outside, the picture is not mirrored.
+- The colours of an image on a surface are blended between the centres of
+  its pixels.
 - A pixel's samples lie one in each cell of a grid, at a random place. The
   random numbers depend only on the seed and the pixel, so the order of the
   pixels does not matter.

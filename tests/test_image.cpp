@@ -167,6 +167,10 @@ TEST_CASE("image file: only the formats that can be written are accepted")
     CHECK(!is_image_file("a.jpg"));
     CHECK(!is_image_file("png"));
     CHECK_THROWS_AS(write_image(test::output_path("a.jpg"), Image(1, 1)), std::runtime_error);
+
+    // Even if it could be read as one that is.
+    test::write_file(test::output_path("a.jpg"), "P6 1 1 255 rgb");
+    CHECK_THROWS_AS(read_image(test::output_path("a.jpg")), std::runtime_error);
 }
 
 TEST_CASE("image file: the format follows the file name")
@@ -174,10 +178,12 @@ TEST_CASE("image file: the format follows the file name")
     const std::filesystem::path png = test::output_path("by-name.Png");
     write_image(png, Image(1, 1));
     CHECK(test::read_file(png).substr(1, 3) == "PNG");
+    CHECK(read_image(png).width() == 1);
 
     const std::filesystem::path ppm = test::output_path("by-name.ppm");
     write_image(ppm, Image(1, 1));
     CHECK(test::read_file(ppm).starts_with("P6"));
+    CHECK(read_image(ppm).width() == 1);
 }
 
 TEST_CASE("ppm: a written image reads back the same")
