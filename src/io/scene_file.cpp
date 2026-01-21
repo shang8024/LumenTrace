@@ -132,6 +132,14 @@ public:
         return number();
     }
 
+    double number_from_1() const
+    {
+        if (!is_number() || number() < 1.0) {
+            fail("expected a number that is at least 1");
+        }
+        return number();
+    }
+
     int whole_number_from_1() const
     {
         const double largest = 10000.0;
@@ -269,8 +277,8 @@ std::shared_ptr<const Texture> read_texture(const Node& node, const std::filesys
 
 Material read_material(const Node& node, const Textures& textures)
 {
-    node.allow_keys(
-        {"color", "texture", "ambient", "diffuse", "specular", "shininess", "reflectivity"});
+    node.allow_keys({"color", "texture", "ambient", "diffuse", "specular", "shininess",
+                     "reflectivity", "transparency", "ior"});
     Material material;
     if (const std::optional<Node> color = node.find("color")) {
         material.color = color->color();
@@ -292,6 +300,17 @@ Material read_material(const Node& node, const Textures& textures)
     }
     if (const std::optional<Node> reflectivity = node.find("reflectivity")) {
         material.reflectivity = reflectivity->number_from_0_to_1();
+    }
+    if (const std::optional<Node> transparency = node.find("transparency")) {
+        material.transparency = transparency->number_from_0_to_1();
+    }
+    if (const std::optional<Node> ior = node.find("ior")) {
+        material.ior = ior->number_from_1();
+    }
+
+    // Allow for the rounding of shares such as 0.7 and 0.3.
+    if (material.reflectivity + material.transparency > 1.0 + 1e-9) {
+        node.fail("reflectivity and transparency add up to more than 1");
     }
     return material;
 }

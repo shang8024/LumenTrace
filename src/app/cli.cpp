@@ -20,7 +20,7 @@ namespace lt {
 namespace {
 
 constexpr int max_image_side = 4096;
-constexpr int max_mirror_depth = 64;
+constexpr int max_ray_depth = 64;
 constexpr int max_samples = 65536;
 
 // Not called quoted: a call with a std::string would find std::quoted instead.
@@ -98,7 +98,7 @@ std::string usage()
            "  --seed N            Choose other random numbers (default 0)\n"
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
            " (default whitted)\n"
-           "  --max-depth N       Mirrors in a row a ray can bounce off (default 5)\n"
+           "  --max-depth N       Mirrors and glass surfaces in a row for a ray (default 5)\n"
            "  --help              Show this message\n";
 }
 
@@ -133,7 +133,7 @@ Options parse_options(std::span<const std::string_view> arguments)
         } else if (option == "--integrator") {
             options.integrator = value;
         } else if (option == "--max-depth") {
-            options.max_depth = parse_integer(option, value, 0, max_mirror_depth);
+            options.max_depth = parse_integer(option, value, 0, max_ray_depth);
         } else if (option == "--samples") {
             options.samples = parse_samples(option, value);
         } else if (option == "--seed") {

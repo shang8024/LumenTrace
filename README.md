@@ -9,7 +9,7 @@ worked out by hand.
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
 lit by ambient light and by point lights that cast shadows. They can be
-mirrors, and images or checkerboards can cover them.
+mirrors or glass, and images or checkerboards can cover them.
 
 ## Build
 
@@ -53,7 +53,7 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--samples N` | How many rays go through each pixel: a square number from 1 to 65536. More give smoother edges and take longer. The default is 1 |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
-| `--max-depth N` | How many mirrors in a row a ray can bounce off with `whitted`, from 0 to 64. The default is 5 |
+| `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. The default is 5 |
 | `--help` | Shows the options |
 
 The built-in scene `sphere` is one white sphere on black. `shapes` is a
@@ -64,7 +64,7 @@ and makes the sphere a mirror too.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
 diffuse light, highlights and shadows from the scene's point lights.
-`whitted` is `phong` with mirrors. `normals` shows the direction each
+`whitted` is `phong` with mirrors and glass. `normals` shows the direction each
 surface faces as a colour, which makes mistakes in the geometry easy to
 see.
 
@@ -110,7 +110,7 @@ built-in scene, and `textures.json`.
 | The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out |
 | A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out |
-| A material | `color` (white), `texture`, the name of one that filters the colour (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32) and `reflectivity` (0). Each can be left out, and then has the value given here |
+| A material | `color` (white), `texture`, the name of one that filters the colour (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
 | A light | `type`, which is `point`, and `position`. `intensity` is white if left out |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
 
@@ -148,6 +148,9 @@ unnoticed. An error message gives the place in the file, such as
   bounces between two mirrors.
 - A square with an image on it that fills the view must give the same image
   back.
+- Glass is compared with Snell's law and Fresnel's equations. A glass ball
+  must bend light to its focus, and it must be invisible when everything
+  around it has one colour, because no light may be lost.
 - Render tests count the pixels a sphere, a cylinder or a shadow covers
   and compare the count with the size geometry predicts.
 - Scene files with a mistake of each kind must be refused with the place
@@ -166,7 +169,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 294 bugs on its list.
+tests catch all 305 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -216,6 +219,8 @@ folders above it in the table.
   Seen from outside, the picture is not mirrored.
 - The colours of an image on a surface are blended between the centres of
   its pixels.
+- Glass has air around it. It must be a closed shape, so not a square, and
+  two glass shapes must not overlap. Its shadow is as dark as any other.
 - A pixel's samples lie one in each cell of a grid, at a random place. The
   random numbers depend only on the seed and the pixel, so the order of the
   pixels does not matter.

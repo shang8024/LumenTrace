@@ -41,12 +41,13 @@ public:
     Color radiance(const Scene& scene, const Ray& ray) const override;
 };
 
-// Phong shading plus mirror reflection, as in Whitted's ray tracer. A ray that
-// hits a mirror goes on to what the mirror shows.
+// Phong shading plus mirrors and glass, as in Whitted's ray tracer. A ray that
+// hits a mirror goes on to what the mirror shows. At a glass surface it splits in
+// two, one part reflected and one refracted.
 class WhittedIntegrator final : public Integrator {
 public:
-    // max_depth is how many mirrors in a row a ray can bounce off. The next one
-    // is shaded as if it were no mirror. Must not be negative.
+    // max_depth is how many mirrors and glass surfaces in a row a ray can go on
+    // from. The next one is shaded as if it were neither. Must not be negative.
     explicit WhittedIntegrator(int max_depth);
 
     Color radiance(const Scene& scene, const Ray& ray) const override;

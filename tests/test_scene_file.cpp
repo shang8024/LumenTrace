@@ -227,6 +227,40 @@ TEST_CASE("scene file: each kind of step does what its name says")
     CHECK_NEAR(distance("quad", leaning, {{2.8, -0.9, 5}, {0, 0, -1}}), -1.0, 0.0);
 }
 
+TEST_CASE("scene file: a material can be glass")
+{
+    const auto load_plain = [](const std::string& plain) {
+        return load_text(changed(R"("plain": {})", R"("plain": )" + plain)).objects.at(1).material;
+    };
+    CHECK_NEAR(load_plain("{}").transparency, 0.0, 0.0);
+    CHECK_NEAR(load_plain("{}").ior, 1.5, 0.0);
+
+    const Material diamond = load_plain(R"({"transparency": 0.75, "ior": 2.4})");
+    CHECK_NEAR(diamond.transparency, 0.75, 0.0);
+    CHECK_NEAR(diamond.ior, 2.4, 0.0);
+}
+
+TEST_CASE("scene file: glass that cannot be is reported with its place")
+{
+    const auto error_with = [](const std::string& plain) {
+        return error_after(R"("plain": {})", R"("plain": )" + plain);
+    };
+    CHECK(error_with(R"({"transparency": 1, "ior": 1})").empty());
+    CHECK(error_with(R"({"transparency": 1.1})") ==
+          "materials.plain.transparency: expected a number from 0 to 1");
+    CHECK(error_with(R"({"ior": 0.9})") ==
+          "materials.plain.ior: expected a number that is at least 1");
+    CHECK(error_with(R"({"ior": "glass"})") ==
+          "materials.plain.ior: expected a number that is at least 1");
+    CHECK(error_with(R"({"reflectivity": 0.6, "transparency": 0.5})") ==
+          "materials.plain: reflectivity and transparency add up to more than 1");
+    for (const std::string shares : {"0.1 0.9", "0.2 0.8", "0.3 0.7", "0.4 0.6"}) {
+        CHECK(error_with(R"({"reflectivity": )" + shares.substr(0, 3) + R"(, "transparency": )" +
+                         shares.substr(4) + "}")
+                  .empty());
+    }
+}
+
 TEST_CASE("scene file: a checkerboard covers the objects that use it")
 {
     const std::string board =

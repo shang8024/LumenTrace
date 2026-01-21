@@ -16,9 +16,13 @@ struct Material {
     double specular = 0.0;    // Strength of the highlight, in the lamp's colour.
     double shininess = 32.0;  // A higher value gives a smaller highlight.
 
-    // How much of a mirror the surface is, from 0 to 1. The shading above makes
-    // up the rest of its colour.
+    // How much of a mirror the surface is and how much of it is glass. Neither
+    // is below 0, and they add up to at most 1. The shading above makes up the
+    // rest.
     double reflectivity = 0.0;
+    double transparency = 0.0;
+
+    double ior = 1.5;  // The glass's index of refraction, at least 1.
 
     // Filters the colour above, if there is one.
     std::shared_ptr<const Texture> texture{};

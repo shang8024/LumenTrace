@@ -74,6 +74,7 @@ if(LUMENTRACE_BUILD_TESTS)
     add_executable(lumentrace_tests
         tests/test_camera.cpp
         tests/test_cli.cpp
+        tests/test_glass.cpp
         tests/test_image.cpp
         tests/test_main.cpp
         tests/test_math.cpp

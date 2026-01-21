@@ -1,5 +1,6 @@
 #include "render/integrator.h"
 
+#include "math/optics.h"
 #include "render/shading.h"
 
 #include <array>
@@ -21,14 +22,32 @@ Color trace(const Scene& scene, const Ray& ray, int bounces_left)
     }
 
     const Color shaded = direct_lighting(scene, *scene_hit, -ray.direction);
-    const double mirror = scene_hit->object->material.reflectivity;
-    if (mirror == 0.0 || bounces_left == 0) {
+    const Material& material = scene_hit->object->material;
+    const double glass = material.transparency;
+    double mirror = material.reflectivity;
+    if ((mirror == 0.0 && glass == 0.0) || bounces_left == 0) {
         return shaded;
     }
 
     const Hit& hit = scene_hit->hit;
-    const Ray bounced = spawn_ray(hit.point, hit.normal, reflect(ray.direction, hit.normal));
-    return shaded * (1.0 - mirror) + trace(scene, bounced, bounces_left - 1) * mirror;
+    const auto seen_in = [&](Vec3 direction) {
+        return trace(scene, spawn_ray(hit.point, hit.normal, direction), bounces_left - 1);
+    };
+
+    Color total = shaded * (1.0 - mirror - glass);
+    if (glass > 0.0) {
+        const Vec3 normal = hit.front_face ? hit.normal : -hit.normal;
+        const double ratio = hit.front_face ? 1.0 / material.ior : material.ior;
+        const double reflected = fresnel_reflectance(-dot(ray.direction, normal), ratio);
+        if (const std::optional<Vec3> onward = refract(ray.direction, normal, ratio)) {
+            total += seen_in(*onward) * (glass * (1.0 - reflected));
+        }
+        mirror += glass * reflected;
+    }
+    if (mirror > 0.0) {
+        total += seen_in(reflect(ray.direction, hit.normal)) * mirror;
+    }
+    return total;
 }
 
 }  // namespace
