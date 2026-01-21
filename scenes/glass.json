@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "camera": { "position": [0, 2.1, 6.2], "look_at": [0, 0.85, 0], "fov": 36 },
+  "background": [0.55, 0.68, 0.82],
+  "textures": {
+    "tiles": {
+      "type": "checkerboard", "colors": [[0.86, 0.84, 0.80], [0.16, 0.17, 0.20]],
+      "squares": [16, 16]
+    }
+  },
+  "materials": {
+    "floor": { "texture": "tiles", "ambient": 0.30, "diffuse": 0.65 },
+    "clear": { "ambient": 0, "specular": 0.8, "shininess": 200, "transparency": 0.98 },
+    "teal": {
+      "color": [0.42, 0.86, 0.80], "ambient": 0, "specular": 0.8, "shininess": 200,
+      "transparency": 0.98
+    },
+    "amber": {
+      "color": [0.95, 0.62, 0.18], "ambient": 0, "specular": 0.8, "shininess": 200,
+      "transparency": 0.98
+    },
+    "red": { "color": [0.80, 0.14, 0.10], "ambient": 0.20, "diffuse": 0.75, "specular": 0.3 },
+    "blue": { "color": [0.12, 0.26, 0.70], "ambient": 0.20, "diffuse": 0.75, "specular": 0.3 },
+    "yellow": { "color": [0.90, 0.66, 0.10], "ambient": 0.20, "diffuse": 0.75, "specular": 0.3 }
+  },
+  "lights": [
+    { "type": "point", "position": [-4.0, 6.0, 4.0], "intensity": [0.70, 0.68, 0.64] },
+    { "type": "point", "position": [4.5, 5.0, 2.0], "intensity": [0.36, 0.38, 0.42] }
+  ],
+  "objects": [
+    {
+      "shape": "quad",
+      "material": "floor",
+      "transform": [{ "scale": 8 }, { "rotate_x": -90 }, { "rotate_y": 24 }]
+    },
+    { "shape": "sphere", "material": "clear", "transform": [{ "translate": [-0.95, 1.0, 0.6] }] },
+    {
+      "shape": "sphere",
+      "material": "teal",
+      "transform": [{ "scale": 0.75 }, { "translate": [1.05, 0.75, 1.1] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "amber",
+      "transform": [{ "scale": [0.45, 0.8, 0.45] }, { "translate": [2.2, 0.8, -0.6] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "red",
+      "transform": [{ "scale": 0.7 }, { "translate": [-1.9, 0.7, -2.4] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "blue",
+      "transform": [{ "scale": 0.8 }, { "translate": [0.35, 0.8, -2.2] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "yellow",
+      "transform": [{ "scale": [0.4, 0.9, 0.4] }, { "translate": [1.8, 0.9, -3.2] }]
+    }
+  ]
+}

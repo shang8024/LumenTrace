@@ -69,15 +69,27 @@ surface faces as a colour, which makes mistakes in the geometry easy to
 see.
 
 The first command above makes the picture at the top of this page.
+[Pictures](#pictures) has more.
 
 The exit status is 0 on success, 2 if the command line is wrong and 1 if
 anything else fails. The output file is written only after rendering
 succeeds.
 
+## Pictures
+
+Glass bends light and reflects some of it, the more the flatter the light
+meets it. Coloured glass takes more out of the light the thicker it is.
+
+![A clear glass ball, a teal glass ball and an amber glass cylinder](docs/images/glass.png)
+
+```sh
+lumentrace --scene scenes/glass.json --width 720 --height 480 --samples 16 --max-depth 8 --output glass.png
+```
+
 ## Scene files
 
 A scene file is a JSON file. The folder `scenes` has one for each
-built-in scene, and `textures.json`.
+built-in scene, and more for the [pictures](#pictures).
 
 ```json
 {
@@ -191,7 +203,7 @@ python tools/mutation_check.py
 | `tests` | Unit tests, a small test harness and the reference images |
 | `tools` | The mutation check |
 | `cmake` | The libraries the build downloads |
-| `docs` | The picture at the top |
+| `docs` | The pictures on this page |
 
 Everything except `main` is in the library `lumentrace_core`, so the
 tests link the same code the program runs. A folder uses only the
