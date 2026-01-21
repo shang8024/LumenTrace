@@ -77,6 +77,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_image.cpp
         tests/test_main.cpp
         tests/test_math.cpp
+        tests/test_optics.cpp
         tests/test_render.cpp
         tests/test_sampling.cpp
         tests/test_scene_file.cpp

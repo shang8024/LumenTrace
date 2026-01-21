@@ -46,6 +46,7 @@ TEXTURE = 'src/scene/texture.cpp'
 VEC3 = 'src/math/vec3.h'
 RAY = 'src/math/ray.h'
 UV = 'src/math/uv.h'
+OPTICS = 'src/math/optics.h'
 COLOR = 'src/math/color.h'
 RNG = 'src/sampling/rng.cpp'
 
@@ -652,6 +653,20 @@ MUTATIONS = [
 
     ('vec3: a mirror absorbs instead of turning back', VEC3,
      'normal * (2.0 * dot(direction, normal))', 'normal * dot(direction, normal)'),
+
+    ('optics: refracted light goes back', OPTICS, 'ratio * cos_in - std::sqrt(',
+     'ratio * cos_in + std::sqrt('),
+    ('optics: refracted light goes straight on', OPTICS, 'direction * ratio +', 'direction +'),
+    ('optics: light always gets past the surface', OPTICS, 'sin2_out > 1.0', 'sin2_out > 99.0'),
+    ('optics: light never gets past at a flat angle', OPTICS, 'sin2_out > 1.0', 'sin2_out > 0.4'),
+    ('optics: nothing is reflected where nothing gets past', OPTICS, 'return 1.0;', 'return 0.0;'),
+    ('optics: only half the light is reflected', OPTICS,
+     '0.5 * (across * across + along * along)', '0.5 * across * across + 0.0 * along'),
+    ('optics: both kinds of light reflect the same', OPTICS,
+     '0.5 * (across * across + along * along)', 'across * across + 0.0 * along'),
+    ('optics: ratio upside down along the plane', OPTICS,
+     '(cos_in - ratio * cos_out) / (cos_in + ratio * cos_out)',
+     '(cos_out - ratio * cos_in) / (cos_out + ratio * cos_in)'),
 
     ('ray: no step off the surface', RAY, 'side * 1e-9 * size', '0.0 * side * size'),
     ('ray: step to the wrong side', RAY, '< 0.0 ? -1.0 : 1.0', '< 0.0 ? 1.0 : -1.0'),
