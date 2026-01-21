@@ -169,7 +169,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 305 bugs on its list.
+tests catch all 309 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -220,7 +220,8 @@ folders above it in the table.
 - The colours of an image on a surface are blended between the centres of
   its pixels.
 - Glass has air around it. It must be a closed shape, so not a square, and
-  two glass shapes must not overlap. Its shadow is as dark as any other.
+  two glass shapes must not overlap. Its `color` is what is left of white
+  light after one unit of glass. Its shadow is as dark as any other.
 - A pixel's samples lie one in each cell of a grid, at a random place. The
   random numbers depend only on the seed and the pixel, so the order of the
   pixels does not matter.

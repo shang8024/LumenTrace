@@ -156,14 +156,14 @@ MUTATIONS = [
      '''        return scene.background;
     }
 
-    const Color shaded''',
+    // A ray that hits''',
      '''        return Color{};
     }
 
-    const Color shaded'''),
+    // A ray that hits'''),
     ('whitted: the viewer is on the far side', INTEGRATOR,
-     'direct_lighting(scene, *scene_hit, -ray.direction)',
-     'direct_lighting(scene, *scene_hit, ray.direction)'),
+     'direct_lighting(scene, scene_hit, -ray.direction)',
+     'direct_lighting(scene, scene_hit, ray.direction)'),
     ('whitted: a mirror keeps its own colour in full', INTEGRATOR,
      'shaded * (1.0 - mirror - glass)', 'shaded * (1.0 - glass)'),
     ('whitted: a mirror shows everything in full', INTEGRATOR, 'hit.normal)) * mirror;',
@@ -184,6 +184,13 @@ MUTATIONS = [
     ('glass: the normal always points out', INTEGRATOR,
      'const Vec3 normal = hit.front_face ? hit.normal : -hit.normal;',
      'const Vec3 normal = hit.normal;'),
+    ('glass: colourless inside', INTEGRATOR, 'through_glass ? seen *', 'false ? seen *'),
+    ('glass: colours what is in front of it', INTEGRATOR,
+     'material.transparency > 0.0 && !hit->hit.front_face', 'material.transparency > 0.0'),
+    ('glass: everything is coloured glass inside', INTEGRATOR,
+     'material.transparency > 0.0 && !hit->hit.front_face', '!hit->hit.front_face'),
+    ('glass: takes as much colour whatever its thickness', INTEGRATOR,
+     'share_through(material.color, hit->hit.t)', 'share_through(material.color, 1.0)'),
     ('glass: light goes straight through', INTEGRATOR, 'seen_in(*onward)',
      'seen_in(ray.direction)'),
     ('whitted: one bounce too many', INTEGRATOR, 'bounces_left == 0', 'bounces_left == -1'),

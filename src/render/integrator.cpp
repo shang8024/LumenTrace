@@ -4,6 +4,7 @@
 #include "render/shading.h"
 
 #include <array>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -14,22 +15,20 @@ namespace {
 constexpr std::array<std::string_view, 4> names{"ambient", "normals", "phong", "whitted"};
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
-Color trace(const Scene& scene, const Ray& ray, int bounces_left)
-{
-    const std::optional<SceneHit> scene_hit = scene.closest_hit(ray, 0.0, infinity);
-    if (!scene_hit) {
-        return scene.background;
-    }
+Color trace(const Scene& scene, const Ray& ray, int bounces_left);
 
-    const Color shaded = direct_lighting(scene, *scene_hit, -ray.direction);
-    const Material& material = scene_hit->object->material;
+// What a ray sees where it hits a surface.
+Color seen_at(const Scene& scene, const Ray& ray, const SceneHit& scene_hit, int bounces_left)
+{
+    const Color shaded = direct_lighting(scene, scene_hit, -ray.direction);
+    const Material& material = scene_hit.object->material;
     const double glass = material.transparency;
     double mirror = material.reflectivity;
     if ((mirror == 0.0 && glass == 0.0) || bounces_left == 0) {
         return shaded;
     }
 
-    const Hit& hit = scene_hit->hit;
+    const Hit& hit = scene_hit.hit;
     const auto seen_in = [&](Vec3 direction) {
         return trace(scene, spawn_ray(hit.point, hit.normal, direction), bounces_left - 1);
     };
@@ -48,6 +47,29 @@ Color trace(const Scene& scene, const Ray& ray, int bounces_left)
         total += seen_in(reflect(ray.direction, hit.normal)) * mirror;
     }
     return total;
+}
+
+// The share of light that gets through some thickness of glass, by Beer's law.
+Color share_through(Color glass, double thickness)
+{
+    return {std::pow(glass.r, thickness), std::pow(glass.g, thickness),
+            std::pow(glass.b, thickness)};
+}
+
+// What a ray sees. It can still go on from bounces_left mirrors and glass
+// surfaces.
+Color trace(const Scene& scene, const Ray& ray, int bounces_left)
+{
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
+    if (!hit) {
+        return scene.background;
+    }
+
+    // A ray that hits glass from the inside has come through the glass.
+    const Color seen = seen_at(scene, ray, *hit, bounces_left);
+    const Material& material = hit->object->material;
+    const bool through_glass = material.transparency > 0.0 && !hit->hit.front_face;
+    return through_glass ? seen * share_through(material.color, hit->hit.t) : seen;
 }
 
 }  // namespace
