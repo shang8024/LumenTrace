@@ -1,11 +1,76 @@
 #include "render/shading.h"
 
 #include "math/ray.h"
+#include "sampling/grid.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace lt {
+namespace {
+
+// A point to shade, on the side of its surface that the viewer sees.
+struct LitPoint {
+    const Scene& scene;
+    const Material& material;
+    Color color;
+    Vec3 point;
+    Vec3 normal;
+    Vec3 to_viewer;
+};
+
+// The light that a lamp sends to the point and on to the viewer.
+Color light_from(const PointLight& light, const LitPoint& lit)
+{
+    // A lamp behind the surface cannot reach the side the viewer sees.
+    const Vec3 offset = light.position - lit.point;
+    if (!(dot(lit.normal, offset) > 0.0)) {
+        return {};
+    }
+
+    const Vec3 to_light = normalized(offset);
+
+    // The shadow ray ends at the lamp, and does not go on to an object behind it.
+    const Vec3 start = spawn_ray(lit.point, lit.normal, to_light).origin;
+    const Vec3 path = light.position - start;
+    if (lit.scene.occluded({start, normalized(path)}, 0.0, length(path))) {
+        return {};
+    }
+
+    const Color diffuse = lit.color * (lit.material.diffuse * dot(lit.normal, to_light));
+
+    // The highlight is brightest where the viewer looks along the mirror image
+    // of the light's path.
+    const Vec3 mirrored = reflect(-to_light, lit.normal);
+    const double alignment = std::max(0.0, dot(mirrored, lit.to_viewer));
+    const double specular = lit.material.specular * std::pow(alignment, lit.material.shininess);
+
+    return light.intensity * (diffuse + Color{specular, specular, specular});
+}
+
+// The same for an area light. Each of its samples is a small lamp.
+Color light_from(const AreaLight& light, const LitPoint& lit, Rng& rng)
+{
+    const Vec3 front = normalized(light.placement.normal_to_world({0.0, 0.0, 1.0}));
+    const Color intensity = light.intensity * (1.0 / light.samples);
+
+    Color total;
+    sample_grid(samples_per_side(light.samples), rng, [&](double u, double v) {
+        const Vec3 place = light.placement.point_to_world({2.0 * u - 1.0, 2.0 * v - 1.0, 0.0});
+        const Vec3 outward = lit.point - place;
+        if (!(dot(front, outward) > 0.0)) {
+            return;
+        }
+
+        // If there is an object where the light is, the lamp is in front of it.
+        const Vec3 position = spawn_ray(place, front, outward).origin;
+        const Color filter = light.texture ? light.texture->at({u, v}) : Color{1.0, 1.0, 1.0};
+        total += light_from(PointLight{position, intensity * filter}, lit);
+    });
+    return total;
+}
+
+}  // namespace
 
 Color ambient_lighting(const Scene& scene, const SceneHit& hit)
 {
@@ -13,35 +78,24 @@ Color ambient_lighting(const Scene& scene, const SceneHit& hit)
     return material.color_at(hit.hit.uv) * material.ambient * scene.ambient_light;
 }
 
-Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer)
+Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, Rng& rng)
 {
     const Material& material = hit.object->material;
-    const Color color = material.color_at(hit.hit.uv);
-    const Vec3 normal = hit.hit.front_face ? hit.hit.normal : -hit.hit.normal;
+    const LitPoint lit{
+        .scene = scene,
+        .material = material,
+        .color = material.color_at(hit.hit.uv),
+        .point = hit.hit.point,
+        .normal = hit.hit.front_face ? hit.hit.normal : -hit.hit.normal,
+        .to_viewer = to_viewer,
+    };
 
     Color total = ambient_lighting(scene, hit);
     for (const PointLight& light : scene.lights) {
-        // A lamp behind the surface cannot reach the side the viewer sees.
-        const Vec3 offset = light.position - hit.hit.point;
-        if (!(dot(normal, offset) > 0.0)) {
-            continue;
-        }
-
-        const Vec3 to_light = normalized(offset);
-        const Ray shadow_ray = spawn_ray(hit.hit.point, normal, to_light);
-        if (scene.occluded(shadow_ray, 0.0, length(offset))) {
-            continue;
-        }
-
-        const Color diffuse = color * (material.diffuse * dot(normal, to_light));
-
-        // The highlight is brightest where the viewer looks along the mirror
-        // image of the light's path.
-        const Vec3 mirrored = reflect(-to_light, normal);
-        const double alignment = std::max(0.0, dot(mirrored, to_viewer));
-        const double specular = material.specular * std::pow(alignment, material.shininess);
-
-        total += light.intensity * (diffuse + Color{specular, specular, specular});
+        total += light_from(light, lit);
+    }
+    for (const AreaLight& light : scene.area_lights) {
+        total += light_from(light, lit, rng);
     }
     return total;
 }

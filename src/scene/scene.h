@@ -29,6 +29,7 @@ struct Scene {
     Color ambient_light{1.0, 1.0, 1.0};
     std::vector<SceneObject> objects;
     std::vector<PointLight> lights;
+    std::vector<AreaLight> area_lights;
 
     void add(std::unique_ptr<Shape> shape, Material material = {});
 

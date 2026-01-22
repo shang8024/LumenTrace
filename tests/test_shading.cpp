@@ -1,8 +1,10 @@
 #include "support.h"
 
+#include "geometry/quad.h"
 #include "geometry/sphere.h"
 #include "render/shading.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -18,7 +20,11 @@ struct Probe {
     Hit hit{.t = 1.0, .point = {0, 0, 0}, .normal = {0, 1, 0}, .front_face = true};
     Vec3 to_viewer{0, 1, 0};
 
-    Color color() const { return direct_lighting(scene, {hit, &object}, to_viewer); }
+    Color color() const
+    {
+        Rng rng(1);
+        return direct_lighting(scene, {hit, &object}, to_viewer, rng);
+    }
 };
 
 // The direction at an angle from straight up, leaning toward +x.
@@ -26,6 +32,21 @@ Vec3 leaning(double degrees)
 {
     const double radians = degrees * std::numbers::pi / 180.0;
     return {std::sin(radians), std::cos(radians), 0.0};
+}
+
+// A square lamp above the origin with its front down. Its sides go along x and z.
+AreaLight lamp_above(double height, double half_side, int samples)
+{
+    return {.placement = Transform::translate({0, height, 0}) * Transform::rotate_x(90) *
+                         Transform::scale(half_side),
+            .samples = samples};
+}
+
+void check_nearly_equal(Color actual, Color expected, double tolerance)
+{
+    CHECK_NEAR(actual.r, expected.r, tolerance);
+    CHECK_NEAR(actual.g, expected.g, tolerance);
+    CHECK_NEAR(actual.b, expected.b, tolerance);
 }
 
 }  // namespace
@@ -240,4 +261,143 @@ TEST_CASE("shadow: the lit half of a ball is free of its own shadow")
         probe.to_viewer = probe.hit.normal;
         CHECK_NEAR(probe.color().r, std::cos(degrees * std::numbers::pi / 180.0), 2e-3);
     }
+}
+
+TEST_CASE("area light: with one sample it is a lamp at its centre")
+{
+    Probe probe;
+    probe.object.material = {
+        .color = {0.8, 0.6, 0.4}, .ambient = 0.1, .diffuse = 0.5, .specular = 0.2, .shininess = 3};
+    probe.hit.point = {1, 0, 0.5};
+    probe.scene.lights = {{.position = {0, 4, 0}, .intensity = {1.0, 0.5, 0.25}}};
+    const Color expected = probe.color();
+
+    probe.scene.lights.clear();
+    probe.scene.area_lights = {lamp_above(4, 1, 1)};
+    probe.scene.area_lights[0].intensity = {1.0, 0.5, 0.25};
+    check_nearly_equal(probe.color(), expected, 1e-8);
+
+    // No random numbers are used.
+    Rng used(5);
+    Rng fresh(5);
+    static_cast<void>(
+        direct_lighting(probe.scene, {probe.hit, &probe.object}, probe.to_viewer, used));
+    CHECK(used.next() == fresh.next());
+}
+
+TEST_CASE("area light: all of it lights a point")
+{
+    Probe probe;
+    probe.scene.ambient_light = {0, 0, 0};
+    probe.object.material = {.diffuse = 1.0};
+
+    // A parallelogram. Its front faces down, though its z axis leans up.
+    const Vec3 centre{0.5, 2, -0.5};
+    const Vec3 across{0.8, 0.1, 0.4};
+    const Vec3 along{-0.2, 0.3, 1.1};
+    const Vec3 front = cross(across, along);
+    probe.scene.area_lights = {
+        {.placement = Transform::from_axes(across, along, front + 3.0 * across + 3.0 * along,
+                                           centre),
+         .samples = 4096}};
+
+    for (const Vec3 point : {Vec3{0, 0, 0}, Vec3{3, 0, 1}, Vec3{-1, 0, -2}}) {
+        // The diffuse light of a lamp at each point of it, on average.
+        const int steps = 200;
+        double expected = 0.0;
+        for (int i = 0; i < steps; ++i) {
+            for (int j = 0; j < steps; ++j) {
+                const double x = (i + 0.5) * 2.0 / steps - 1.0;
+                const double y = (j + 0.5) * 2.0 / steps - 1.0;
+                expected += normalized(centre + x * across + y * along - point).y;
+            }
+        }
+        expected /= steps * steps;
+
+        probe.hit.point = point;
+        check_nearly_equal(probe.color(), {expected, expected, expected}, 2e-4);
+    }
+}
+
+TEST_CASE("area light: it shines from its front")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.5};
+    probe.scene.area_lights = {lamp_above(1000, 1, 16)};
+    check_nearly_equal(probe.color(), {1.1, 1.1, 1.1}, 1e-4);
+
+    AreaLight& light = probe.scene.area_lights[0];
+    const Transform facing_down = light.placement;
+    light.placement = facing_down * Transform::rotate_x(180);
+    CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);
+
+    // A lamp that is turned over on the spot by a mirror still faces the same way.
+    light.placement = facing_down * Transform::scale({-1, 1, 1});
+    check_nearly_equal(probe.color(), {1.1, 1.1, 1.1}, 1e-4);
+}
+
+TEST_CASE("area light: its light takes the colours of its picture")
+{
+    // The left half of the picture is red and the right half is green and blue.
+    Probe probe;
+    probe.object.material = {.ambient = 0.0, .diffuse = 1.0};
+    probe.scene.area_lights = {lamp_above(1000, 1, 16)};
+    probe.scene.area_lights[0].intensity = {1.0, 0.5, 1.0};
+    probe.scene.area_lights[0].texture =
+        std::make_shared<Checkerboard>(Color{1, 0, 0}, Color{0, 1, 0.5}, 2, 1);
+    check_nearly_equal(probe.color(), {0.5, 0.25, 0.25}, 1e-5);
+
+    // The left half is at -x. Cover it.
+    probe.scene.add(std::make_unique<Quad>(Transform::translate({-50, 1, 0}) *
+                                           Transform::rotate_x(90) * Transform::scale(50)));
+    check_nearly_equal(probe.color(), {0.0, 0.25, 0.25}, 1e-5);
+}
+
+TEST_CASE("area light: a straight edge casts a shadow with a soft border")
+{
+    // The lamp is 100 up and 2 wide. A wall 1 up blocks everything on the left. A
+    // point x from below the wall's edge sees the part of the lamp to the right of
+    // -99 x, so light fades to shadow from x = 1 / 99 to x = -1 / 99.
+    Probe probe;
+    probe.object.material = {.ambient = 0.0, .diffuse = 1.0};
+    probe.scene.area_lights = {lamp_above(100, 1, 100)};
+    probe.scene.add(std::make_unique<Quad>(Transform::translate({-50, 1, 0}) *
+                                           Transform::rotate_x(90) * Transform::scale(50)));
+    for (int step = -8; step <= 8; ++step) {
+        probe.hit.point = {step * 0.2 / 99.0, 0, 0};
+        const double share = std::clamp(0.5 + 0.1 * step, 0.0, 1.0);
+        check_nearly_equal(probe.color(), {share, share, share}, 2e-4);
+    }
+}
+
+TEST_CASE("area light: an object in the same place does not block it")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.0, .diffuse = 1.0};
+    for (const double height : {0.1, 1.0, 7.0, 300.0}) {
+        for (const double degrees : {0.0, 10.0, 33.0}) {
+            AreaLight light = lamp_above(height, 0.3 * height, 25);
+            light.placement = Transform::rotate_z(degrees) * light.placement;
+            probe.scene.area_lights = {light};
+            for (const Vec3 point : {Vec3{0, 0, 0}, Vec3{0.3, 0, 0.1}, Vec3{90, 0, 200}}) {
+                probe.hit.point = point;
+                probe.scene.objects.clear();
+                const Color alone = probe.color();
+                CHECK(alone.r > 0.0);
+                probe.scene.add(std::make_unique<Quad>(light.placement));
+                CHECK_COLOR(probe.color(), alone.r, alone.g, alone.b);
+            }
+        }
+    }
+}
+
+TEST_CASE("area light: point lights and area lights add up")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5};
+    probe.scene.lights = {{.position = {0, 5, 0}, .intensity = {1, 0, 0}}};
+    probe.scene.area_lights = {lamp_above(1000, 1, 4), lamp_above(2000, 1, 4)};
+    probe.scene.area_lights[0].intensity = {0, 1, 0};
+    probe.scene.area_lights[1].intensity = {0, 0.5, 1};
+    check_nearly_equal(probe.color(), {0.6, 0.85, 0.6}, 1e-5);
 }

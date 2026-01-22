@@ -19,10 +19,6 @@ struct RenderSettings {
     std::uint64_t seed = 0;  // Another seed gives other random numbers.
 };
 
-// How many samples there are along each side of a pixel. 0 if their number is
-// not a square.
-int samples_per_side(int samples_per_pixel);
-
 // Draw what the scene's camera sees. A pixel is the average of its samples. The
 // same settings always give the same image.
 Image render(const Scene& scene, const Integrator& integrator, const RenderSettings& settings);

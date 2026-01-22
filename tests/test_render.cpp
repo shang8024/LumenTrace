@@ -5,6 +5,7 @@
 #include "geometry/sphere.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
+#include "sampling/grid.h"
 #include "scene/presets.h"
 
 #include <algorithm>

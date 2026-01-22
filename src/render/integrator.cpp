@@ -15,12 +15,13 @@ namespace {
 constexpr std::array<std::string_view, 4> names{"ambient", "normals", "phong", "whitted"};
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
-Color trace(const Scene& scene, const Ray& ray, int bounces_left);
+Color trace(const Scene& scene, const Ray& ray, int bounces_left, Rng& rng);
 
 // What a ray sees where it hits a surface.
-Color seen_at(const Scene& scene, const Ray& ray, const SceneHit& scene_hit, int bounces_left)
+Color seen_at(const Scene& scene, const Ray& ray, const SceneHit& scene_hit, int bounces_left,
+              Rng& rng)
 {
-    const Color shaded = direct_lighting(scene, scene_hit, -ray.direction);
+    const Color shaded = direct_lighting(scene, scene_hit, -ray.direction, rng);
     const Material& material = scene_hit.object->material;
     const double glass = material.transparency;
     double mirror = material.reflectivity;
@@ -30,7 +31,7 @@ Color seen_at(const Scene& scene, const Ray& ray, const SceneHit& scene_hit, int
 
     const Hit& hit = scene_hit.hit;
     const auto seen_in = [&](Vec3 direction) {
-        return trace(scene, spawn_ray(hit.point, hit.normal, direction), bounces_left - 1);
+        return trace(scene, spawn_ray(hit.point, hit.normal, direction), bounces_left - 1, rng);
     };
 
     Color total = shaded * (1.0 - mirror - glass);
@@ -58,7 +59,7 @@ Color share_through(Color glass, double thickness)
 
 // What a ray sees. It can still go on from bounces_left mirrors and glass
 // surfaces.
-Color trace(const Scene& scene, const Ray& ray, int bounces_left)
+Color trace(const Scene& scene, const Ray& ray, int bounces_left, Rng& rng)
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
     if (!hit) {
@@ -66,7 +67,7 @@ Color trace(const Scene& scene, const Ray& ray, int bounces_left)
     }
 
     // A ray that hits glass from the inside has come through the glass.
-    const Color seen = seen_at(scene, ray, *hit, bounces_left);
+    const Color seen = seen_at(scene, ray, *hit, bounces_left, rng);
     const Material& material = hit->object->material;
     const bool through_glass = material.transparency > 0.0 && !hit->hit.front_face;
     return through_glass ? seen * share_through(material.color, hit->hit.t) : seen;
@@ -95,14 +96,14 @@ Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
     return {0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
 }
 
-Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
+Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng& rng) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
     if (!hit) {
         return scene.background;
     }
 
-    return direct_lighting(scene, *hit, -ray.direction);
+    return direct_lighting(scene, *hit, -ray.direction, rng);
 }
 
 WhittedIntegrator::WhittedIntegrator(int max_depth)
@@ -113,9 +114,9 @@ WhittedIntegrator::WhittedIntegrator(int max_depth)
     }
 }
 
-Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
+Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray, Rng& rng) const
 {
-    return trace(scene, ray, max_depth_);
+    return trace(scene, ray, max_depth_, rng);
 }
 
 std::span<const std::string_view> integrator_names()

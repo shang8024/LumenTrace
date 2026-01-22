@@ -154,7 +154,8 @@ unnoticed. An error message gives the place in the file, such as
   formula worked out by hand, for lamps in front of a surface and behind
   it.
 - The edge of a ball's shadow must lie within 0.000001 of where geometry
-  puts it.
+  puts it. The soft edge of the shadow of a wall in front of an area light
+  must have the width that geometry gives it.
 - Mirror tests check where a flat mirror shows an object, how a mirror
   mixes its own colour with what it shows, and how many times a ray
   bounces between two mirrors.
@@ -181,7 +182,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 310 bugs on its list.
+tests catch all 323 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
