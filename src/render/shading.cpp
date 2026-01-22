@@ -91,6 +91,9 @@ Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, R
     };
 
     Color total = ambient_lighting(scene, hit);
+    if (hit.hit.front_face) {
+        total += material.emission_at(hit.hit.uv);
+    }
     for (const PointLight& light : scene.lights) {
         total += light_from(light, lit);
     }

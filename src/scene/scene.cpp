@@ -1,5 +1,7 @@
 #include "scene/scene.h"
 
+#include "geometry/quad.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -8,6 +10,13 @@ namespace lt {
 void Scene::add(std::unique_ptr<Shape> shape, Material material)
 {
     objects.push_back({std::move(shape), material});
+}
+
+void Scene::add_panel(const AreaLight& light)
+{
+    area_lights.push_back(light);
+    add(std::make_unique<Quad>(light.placement),
+        Material{.ambient = 0.0, .emission = light.intensity, .texture = light.texture});
 }
 
 std::optional<SceneHit> Scene::closest_hit(const Ray& ray, double t_min, double t_max) const

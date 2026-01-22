@@ -27,10 +27,15 @@ struct Material {
 
     double ior = 1.5;  // The glass's index of refraction, at least 1.
 
-    // Filters the colour above, if there is one.
+    // Light that the front of the surface gives off. It lights nothing else in the
+    // scene.
+    Color emission{0.0, 0.0, 0.0};
+
+    // Filters the colours above, if there is one.
     std::shared_ptr<const Texture> texture{};
 
     Color color_at(Uv uv) const { return texture ? color * texture->at(uv) : color; }
+    Color emission_at(Uv uv) const { return texture ? emission * texture->at(uv) : emission; }
 };
 
 }  // namespace lt

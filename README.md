@@ -8,8 +8,9 @@ worked out by hand.
 
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
-lit by ambient light and by point lights that cast shadows. They can be
-mirrors or glass, and images or checkerboards can cover them.
+lit by ambient light, by point lights with sharp shadows and by area
+lights with soft ones. They can be mirrors or glass, and images or
+checkerboards can cover them.
 
 ## Build
 
@@ -63,7 +64,7 @@ point lights over the same objects. `mirror` stands them on a mirror floor
 and makes the sphere a mirror too.
 
 The `ambient` integrator gives each surface one flat colour. `phong` adds
-diffuse light, highlights and shadows from the scene's point lights.
+diffuse light, highlights and shadows from the scene's lights.
 `whitted` is `phong` with mirrors and glass. `normals` shows the direction each
 surface faces as a colour, which makes mistakes in the geometry easy to
 see.
@@ -84,6 +85,15 @@ meets it. Coloured glass takes more out of the light the thicker it is.
 
 ```sh
 lumentrace --scene scenes/glass.json --width 720 --height 480 --samples 16 --max-depth 8 --output glass.png
+```
+
+A square lamp on the left, which the mirror ball shows, casts soft shadows.
+A shadow is sharp where the object stands and grows softer with distance.
+
+![Shadows of a pole, a cylinder and two balls in a bright room](docs/images/soft-shadows.png)
+
+```sh
+lumentrace --scene scenes/soft-shadows.json --width 720 --height 480 --samples 16 --output soft-shadows.png
 ```
 
 ## Scene files
@@ -123,7 +133,7 @@ built-in scene, and more for the [pictures](#pictures).
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out |
 | A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out |
 | A material | `color` (white), `texture`, the name of one that filters the colour (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
-| A light | `type`, which is `point`, and `position`. `intensity` is white if left out |
+| A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
 
 A transform is a list of steps, which apply in the order they are
@@ -182,7 +192,7 @@ The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 323 bugs on its list.
+tests catch all 334 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -225,8 +235,9 @@ folders above it in the table.
 - A normal is moved to world space with the inverse transpose of the
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.
-- A point light does not fade with distance, and highlights take the
-  colour of the light. Both follow the classic Phong model.
+- Light does not fade with distance, and highlights take the colour of the
+  light, as in the classic Phong model. An area light is a grid of small
+  point lights.
 - A hit has a place in the picture that covers the surface: `u` from 0 at
   the left to 1 at the right, and `v` from 0 at the bottom to 1 at the top.
   Seen from outside, the picture is not mirrored.

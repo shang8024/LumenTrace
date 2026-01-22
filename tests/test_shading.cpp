@@ -8,6 +8,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 
 using namespace lt;
 
@@ -368,6 +369,33 @@ TEST_CASE("area light: a straight edge casts a shadow with a soft border")
         const double share = std::clamp(0.5 + 0.1 * step, 0.0, 1.0);
         check_nearly_equal(probe.color(), {share, share, share}, 2e-4);
     }
+}
+
+TEST_CASE("area light: a panel shows its colours on its front")
+{
+    Scene scene;
+    scene.add_panel(
+        {.placement = Transform::translate({0, 0, -2}),
+         .intensity = {0.5, 1.0, 1.5},
+         .texture = std::make_shared<Checkerboard>(Color{1, 1, 0}, Color{0, 1, 1}, 2, 1)});
+    REQUIRE(scene.area_lights.size() == 1);
+    CHECK_COLOR(scene.area_lights[0].intensity, 0.5, 1.0, 1.5);
+
+    // What a ray along the z axis sees.
+    const auto seen = [&](double x, double z, double direction) {
+        const std::optional<SceneHit> hit =
+            scene.closest_hit({{x, 0, z}, {0, 0, direction}}, 0.0, 100.0);
+        REQUIRE(hit.has_value());
+        Rng rng(1);
+        return direct_lighting(scene, *hit, {0, 0, -direction}, rng);
+    };
+    CHECK_COLOR(seen(-0.5, 0, -1), 0.5, 1.0, 0.0);
+    CHECK_COLOR(seen(0.5, 0, -1), 0.0, 1.0, 1.5);
+    CHECK_COLOR(seen(0.5, -4, 1), 0.0, 0.0, 0.0);
+
+    // Other lamps do not show on it.
+    scene.lights = {{.position = {0, 0, 5}}};
+    CHECK_COLOR(seen(-0.5, 0, -1), 0.5, 1.0, 0.0);
 }
 
 TEST_CASE("area light: an object in the same place does not block it")

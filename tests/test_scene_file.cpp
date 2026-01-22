@@ -195,6 +195,44 @@ TEST_CASE("scene file: what is left out has a default")
     CHECK(empty.lights.empty());
 }
 
+TEST_CASE("scene file: an area light is a light and an object")
+{
+    const std::string lamps = R"({"type": "area", "transform": [{"scale": 3}, {"rotate_x": 90}],
+        "intensity": [0.5, 0.6, 0.7], "texture": "a"}, {"type": "area"},
+        {"type": "point", "position": [-2, 6, 4]})";
+    std::string text = textured(R"({"type": "checkerboard", "squares": [1, 1],
+                                    "colors": [[1, 0, 0], [0, 1, 0]]})");
+    const std::string point_light = R"({"type": "point", "position": [-2, 6, 4]})";
+    text.replace(text.find(point_light), point_light.size(), lamps);
+
+    const Scene scene = load_text(text);
+    CHECK(scene.lights.size() == 2);
+    REQUIRE(scene.area_lights.size() == 2);
+    REQUIRE(scene.objects.size() == 5);
+
+    const AreaLight& light = scene.area_lights[0];
+    CHECK(nearly_equal(light.placement.point_to_world({1, 1, 0}), {3, 0, 3}, 1e-12));
+    CHECK_COLOR(light.intensity, 0.5, 0.6, 0.7);
+    REQUIRE(light.texture != nullptr);
+    CHECK_COLOR(light.texture->at({0.5, 0.5}), 1, 0, 0);
+
+    // It faces down.
+    int panels = 0;
+    for (const SceneObject& object : scene.objects) {
+        panels += object.material.emission.b == 0.7 ? 1 : 0;
+        if (object.material.emission.b == 0.7) {
+            CHECK(object.shape->intersect({{2.9, -1, 2.9}, {0, 1, 0}}, 0.0, 9.0)->front_face);
+            CHECK(object.material.texture == light.texture);
+        }
+    }
+    CHECK(panels == 1);
+
+    const AreaLight& plain = scene.area_lights[1];
+    CHECK(nearly_equal(plain.placement.point_to_world({1, 1, 0}), {1, 1, 0}, 0.0));
+    CHECK_COLOR(plain.intensity, 1, 1, 1);
+    CHECK(plain.texture == nullptr);
+}
+
 TEST_CASE("scene file: a transform's steps apply in the order they are written")
 {
     const Ray forward{{0, 0, 0}, {0, 0, -1}};
@@ -401,7 +439,7 @@ TEST_CASE("scene file: a value of the wrong kind is reported with its place")
     CHECK(error_after(R"("type": "point", "position": [2)", R"("type": 7, "position": [2)") ==
           "lights[0].type: expected a string");
     CHECK(error_after(R"("type": "point", "position": [2)", R"("type": "sun", "position": [2)") ==
-          "lights[0].type: unknown light 'sun'; expected point");
+          "lights[0].type: unknown light 'sun'; expected point or area");
     CHECK(error_after(R"("quad")", R"("cube")") ==
           "objects[2].shape: unknown shape 'cube'; expected sphere, cylinder or quad");
     CHECK(error_after(R"("material": "plain")", R"("material": "blue")") ==
@@ -486,6 +524,7 @@ TEST_CASE("scene file: the files in the scenes folder match their reference imag
         {"mirror.json", "whitted", "mirror-whitted-64.ppm"},
         {"textures.json", "whitted", "textures-whitted-64.ppm"},
         {"glass.json", "whitted", "glass-whitted-64.ppm"},
+        {"soft-shadows.json", "whitted", "soft-shadows-whitted-64.ppm"},
     };
     for (const auto& [file, integrator, golden] : scenes) {
         const Scene scene = load_scene(test::scene_path(file));

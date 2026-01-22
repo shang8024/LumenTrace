@@ -17,7 +17,7 @@ struct PointLight {
 };
 
 // Light from the front of a parallelogram, which has the place and the shape of
-// a Quad with the same transform. The parallelogram itself cannot be seen.
+// a Quad with the same transform. See Scene::add_panel.
 struct AreaLight {
     Transform placement;
 

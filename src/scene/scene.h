@@ -33,6 +33,10 @@ struct Scene {
 
     void add(std::unique_ptr<Shape> shape, Material material = {});
 
+    // Add an area light, and an object in its place. Its front shows the light's
+    // colours, and its back is black.
+    void add_panel(const AreaLight& light);
+
     // The nearest hit on any object with t_min < t < t_max.
     std::optional<SceneHit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 

@@ -315,22 +315,6 @@ Material read_material(const Node& node, const Textures& textures)
     return material;
 }
 
-PointLight read_light(const Node& node)
-{
-    node.allow_keys({"type", "position", "intensity"});
-    const Node type = node.at("type");
-    if (type.text() != "point") {
-        type.fail("unknown light '" + type.text() + "'; expected point");
-    }
-
-    PointLight light;
-    light.position = node.at("position").vector();
-    if (const std::optional<Node> intensity = node.find("intensity")) {
-        light.intensity = intensity->color();
-    }
-    return light;
-}
-
 // One step of a transform: an object with one key.
 Transform read_transform_step(const Node& node)
 {
@@ -370,6 +354,48 @@ Transform read_transform(const Node& node)
     return total;
 }
 
+// The transform of a light or an object, which can be left out.
+Transform read_placement(const Node& node)
+{
+    const std::optional<Node> steps = node.find("transform");
+    return steps ? read_transform(*steps) : Transform{};
+}
+
+// The colour of a light, which can be left out too.
+Color read_intensity(const Node& node)
+{
+    const std::optional<Node> intensity = node.find("intensity");
+    return intensity ? intensity->color() : Color{1.0, 1.0, 1.0};
+}
+
+PointLight read_point_light(const Node& node)
+{
+    node.allow_keys({"type", "position", "intensity"});
+    return {.position = node.at("position").vector(), .intensity = read_intensity(node)};
+}
+
+AreaLight read_area_light(const Node& node, const Textures& textures)
+{
+    node.allow_keys({"type", "transform", "intensity", "texture"});
+    AreaLight light{.placement = read_placement(node), .intensity = read_intensity(node)};
+    if (const std::optional<Node> texture = node.find("texture")) {
+        light.texture = find_named(textures, "texture", *texture);
+    }
+    return light;
+}
+
+void add_light(Scene& scene, const Node& node, const Textures& textures)
+{
+    const Node type = node.at("type");
+    if (type.text() == "point") {
+        scene.lights.push_back(read_point_light(node));
+    } else if (type.text() == "area") {
+        scene.add_panel(read_area_light(node, textures));
+    } else {
+        type.fail("unknown light '" + type.text() + "'; expected point or area");
+    }
+}
+
 std::unique_ptr<Shape> make_shape(const Node& name, const Transform& placement)
 {
     const std::string shape = name.text();
@@ -401,16 +427,17 @@ Scene read_scene(const Node& root, const std::filesystem::path& folder)
     if (const std::optional<Node> ambient_light = root.find("ambient_light")) {
         scene.ambient_light = ambient_light->color();
     }
-    if (const std::optional<Node> lights = root.find("lights")) {
-        for (const Node& light : lights->elements()) {
-            scene.lights.push_back(read_light(light));
-        }
-    }
 
     Textures textures;
     if (const std::optional<Node> list = root.find("textures")) {
         for (const auto& [name, texture] : list->members()) {
             textures.emplace(name, read_texture(texture, folder));
+        }
+    }
+
+    if (const std::optional<Node> lights = root.find("lights")) {
+        for (const Node& light : lights->elements()) {
+            add_light(scene, light, textures);
         }
     }
 
@@ -424,9 +451,7 @@ Scene read_scene(const Node& root, const std::filesystem::path& folder)
     for (const Node& object : root.at("objects").elements()) {
         object.allow_keys({"shape", "material", "transform"});
         const Material material = find_named(materials, "material", object.at("material"));
-        const std::optional<Node> steps = object.find("transform");
-        const Transform placement = steps ? read_transform(*steps) : Transform{};
-        scene.add(make_shape(object.at("shape"), placement), material);
+        scene.add(make_shape(object.at("shape"), read_placement(object)), material);
     }
     return scene;
 }
