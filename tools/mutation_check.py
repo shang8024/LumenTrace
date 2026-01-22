@@ -23,6 +23,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 
 CAMERA = 'src/scene/camera.cpp'
 RENDERER = 'src/render/renderer.cpp'
+PARALLEL = 'src/render/parallel.cpp'
 GRID = 'src/sampling/grid.h'
 INTEGRATOR = 'src/render/integrator.cpp'
 SHADING = 'src/render/shading.cpp'
@@ -102,7 +103,10 @@ MUTATIONS = [
      'total * (1.0 / settings.samples_per_pixel)', 'total'),
     ('renderer: averaged over one side of the grid', RENDERER,
      'total * (1.0 / settings.samples_per_pixel)', 'total * (1.0 / side)'),
-    ('renderer: pixels share their random numbers', RENDERER, '++pixel;', ';'),
+    ('renderer: the pixels of a row share their random numbers', RENDERER,
+     'std::int64_t{y} * settings.width + x', 'std::int64_t{y} * settings.width'),
+    ('renderer: rows share their random numbers', RENDERER,
+     'std::int64_t{y} * settings.width + x', 'std::int64_t{y} * 0 + x'),
     ('renderer: samples share their random numbers', RENDERER,
      'total += integrator.radiance(scene, ray, rng);',
      'Rng copy(pixel); total += integrator.radiance(scene, ray, copy);'),
@@ -115,6 +119,28 @@ MUTATIONS = [
     ('renderer: aspect ratio inverted', RENDERER,
      'static_cast<double>(settings.width) / settings.height',
      'static_cast<double>(settings.height) / settings.width'),
+    ('renderer: one thread whatever the setting', RENDERER, 'columns * rows, settings.threads',
+     'columns * rows, 1'),
+    ('renderer: no threads accepted', RENDERER, 'if (settings.threads < 1) {', 'if (false) {'),
+    ('renderer: the last column of tiles left out', RENDERER,
+     '(settings.width + tile_side - 1) / tile_side', 'settings.width / tile_side'),
+    ('renderer: the last row of tiles left out', RENDERER,
+     '(settings.height + tile_side - 1) / tile_side', 'settings.height / tile_side'),
+    ('renderer: tiles in the order of their columns', RENDERER,
+     'const int left = tile % columns * tile_side;',
+     'const int left = tile % rows * tile_side;'),
+    ('renderer: tiles overlap', RENDERER, 'const int top = tile / columns * tile_side;',
+     'const int top = tile / columns * (tile_side - 1);'),
+
+    ('parallel: the last call is not made', PARALLEL, 'index < count;', 'index < count - 1;'),
+    ('parallel: one call too many', PARALLEL, 'index < count;', 'index <= count;'),
+    ('parallel: the calls are made in turn', PARALLEL, 'i < std::min(threads, count)', 'i < 1'),
+    ('parallel: one thread too many', PARALLEL, 'int i = 1;', 'int i = 0;'),
+    ('parallel: one thread too few', PARALLEL, 'int i = 1;', 'int i = 2;'),
+    ('parallel: the caller does not help', PARALLEL, '''    work();
+    for''', '''    for'''),
+    ('parallel: the work goes on after an exception', PARALLEL, 'next = count;', ';'),
+    ('parallel: exceptions get lost', PARALLEL, 'error = std::current_exception();', ';'),
 
     ('ambient: material.ambient ignored', SHADING, AMBIENT,
      'material.color_at(hit.hit.uv) * scene.ambient_light'),
@@ -681,6 +707,14 @@ MUTATIONS = [
      'if (false) {'),
     ('cli: negative seed accepted', CLI, 'value, 0, std::numeric_limits<int>::max()',
      'value, -9, std::numeric_limits<int>::max()'),
+    ('cli: --threads ignored', CLI,
+     'options.threads = parse_integer(option, value, 1, max_threads);',
+     'parse_integer(option, value, 1, max_threads);'),
+    ('cli: no threads accepted', CLI, 'value, 1, max_threads', 'value, 0, max_threads'),
+    ('cli: any number of threads accepted', CLI, 'value, 1, max_threads',
+     'value, 1, max_image_side'),
+    ('cli: one thread unless told otherwise', CLI, 'options.threads.value_or(processor_threads())',
+     'options.threads.value_or(1)'),
     ('cli: depth not passed to the integrator', CLI, '{.max_depth = options.max_depth}', '{}'),
     ('cli: unknown scene not rejected while parsing', CLI,
      'if (!is_scene_file(options.scene) && !contains(scene_names(), options.scene)) {',

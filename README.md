@@ -55,6 +55,7 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. The default is 5 |
+| `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
 The built-in scene `sphere` is one white sphere on black. `shapes` is a
@@ -95,6 +96,25 @@ A shadow is sharp where the object stands and grows softer with distance.
 ```sh
 lumentrace --scene scenes/soft-shadows.json --width 720 --height 480 --samples 16 --output soft-shadows.png
 ```
+
+## Speed
+
+The threads share the work, and the image does not depend on their number.
+This is how long the picture with the soft shadows takes on a laptop with an
+Intel Core i9-13900H, built with Visual Studio 2022:
+
+| Threads | Time | Speed-up |
+| ---: | ---: | ---: |
+| 1 | 18.0 s | 1.0 |
+| 2 | 9.1 s | 2.0 |
+| 4 | 4.5 s | 4.0 |
+| 6 | 3.0 s | 5.9 |
+| 14 | 2.0 s | 9.1 |
+| 20 | 1.7 s | 10.5 |
+
+The processor has 6 fast cores and 8 slower ones, and each fast core runs two
+threads. So the speed-up follows the number of threads up to 6, and grows more
+slowly from there.
 
 ## Scene files
 
@@ -184,15 +204,17 @@ unnoticed. An error message gives the place in the file, such as
 - With several samples to a pixel, a pixel that an edge crosses must get the
   share of it that is covered, within the error that the number of samples
   allows.
+- An image must be the same on any number of threads.
 - The reference images in `tests/golden` must match byte for byte. They
   match on all three compilers listed above.
 
-The same tests pass under AddressSanitizer and UndefinedBehaviorSanitizer.
+The same tests pass under AddressSanitizer, UndefinedBehaviorSanitizer and
+ThreadSanitizer.
 
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 334 bugs on its list.
+tests catch all 353 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -207,7 +229,7 @@ python tools/mutation_check.py
 | `src/image` | The image buffer and the sRGB curve |
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, lights, textures, materials, the scene and the built-in scenes |
-| `src/render` | Shading, the integrators and the render loop |
+| `src/render` | Shading, the integrators and the render loop, which runs on several threads |
 | `src/io` | Image files and scene files |
 | `src/app` | The command line |
 | `scenes` | Scene files, and images made for them |
@@ -247,8 +269,8 @@ folders above it in the table.
   two glass shapes must not overlap. Its `color` is what is left of white
   light after one unit of glass. Its shadow is as dark as any other.
 - A pixel's samples lie one in each cell of a grid, at a random place. The
-  random numbers depend only on the seed and the pixel, so the order of the
-  pixels does not matter.
+  random numbers depend only on the seed and the pixel, so neither the order
+  of the pixels nor the number of threads matters.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
   written. PNG files hold the values on the sRGB curve, as viewers expect.

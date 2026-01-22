@@ -19,7 +19,7 @@ public:
 
     // The light that reaches the ray's origin from the direction it looks in.
     // If it takes chance to find, the numbers come from rng, and the average of
-    // many answers is the right one.
+    // many answers is the right one. Several threads can call this at a time.
     virtual Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const = 0;
 };
 

@@ -6,6 +6,7 @@ option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 include(cmake/dependencies.cmake)
+find_package(Threads REQUIRED)
 
 # Give one of the project's own targets its language level and warnings.
 function(lumentrace_set_defaults target)
@@ -45,6 +46,7 @@ add_library(lumentrace_core STATIC
     src/io/scene_file.cpp
     src/math/transform.cpp
     src/render/integrator.cpp
+    src/render/parallel.cpp
     src/render/renderer.cpp
     src/render/shading.cpp
     src/sampling/rng.cpp
@@ -54,7 +56,10 @@ add_library(lumentrace_core STATIC
     src/scene/texture.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
-target_link_libraries(lumentrace_core PRIVATE nlohmann_json::nlohmann_json png_static)
+target_link_libraries(lumentrace_core
+    PUBLIC Threads::Threads
+    PRIVATE nlohmann_json::nlohmann_json png_static
+)
 lumentrace_set_defaults(lumentrace_core)
 
 add_executable(lumentrace src/app/main.cpp)
@@ -79,6 +84,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_math.cpp
         tests/test_optics.cpp
+        tests/test_parallel.cpp
         tests/test_render.cpp
         tests/test_sampling.cpp
         tests/test_scene_file.cpp

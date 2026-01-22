@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <iosfwd>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,6 +20,7 @@ struct Options {
     int height = 512;
     int samples = 1;
     int seed = 0;
+    std::optional<int> threads;  // If not given, as many as the processor runs at once.
 };
 
 // The command line does not make sense. The message says why.

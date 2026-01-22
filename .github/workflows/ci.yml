@@ -33,9 +33,19 @@ jobs:
             config: Debug
             compiler: g++
             flags: -fsanitize=address,undefined -fno-sanitize-recover=all
+          - name: Linux GCC thread sanitizer
+            os: ubuntu-latest
+            config: Debug
+            compiler: g++
+            flags: -fsanitize=thread
 
     steps:
       - uses: actions/checkout@v5
+
+      # The thread sanitizer cannot start where Ubuntu puts some things in memory.
+      - name: Make room for the thread sanitizer
+        if: contains(matrix.flags, 'thread')
+        run: sudo sysctl vm.mmap_rnd_bits=28
 
       - name: Configure
         shell: bash

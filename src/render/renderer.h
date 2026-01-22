@@ -17,6 +17,8 @@ struct RenderSettings {
     int samples_per_pixel = 1;
 
     std::uint64_t seed = 0;  // Another seed gives other random numbers.
+
+    int threads = 1;  // How many to render on. The image is the same with any number.
 };
 
 // Draw what the scene's camera sees. A pixel is the average of its samples. The

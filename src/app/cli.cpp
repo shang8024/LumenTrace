@@ -10,12 +10,16 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <ostream>
+#include <sstream>
 #include <system_error>
+#include <thread>
 
 namespace lt {
 namespace {
@@ -23,6 +27,7 @@ namespace {
 constexpr int max_image_side = 4096;
 constexpr int max_ray_depth = 64;
 constexpr int max_samples = 65536;
+constexpr int max_threads = 256;
 
 // Not called quoted: a call with a std::string would find std::quoted instead.
 std::string in_quotes(std::string_view text)
@@ -83,6 +88,19 @@ int parse_samples(std::string_view option, std::string_view text)
     return samples;
 }
 
+// How many threads the processor runs at once.
+int processor_threads()
+{
+    return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, max_threads);
+}
+
+std::string in_seconds(std::chrono::duration<double> time)
+{
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(2) << time.count() << " s";
+    return text.str();
+}
+
 }  // namespace
 
 std::string usage()
@@ -100,6 +118,7 @@ std::string usage()
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
            " (default whitted)\n"
            "  --max-depth N       Mirrors and glass surfaces in a row for a ray (default 5)\n"
+           "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";
 }
 
@@ -116,7 +135,8 @@ Options parse_options(std::span<const std::string_view> arguments)
         const bool known = option == "--scene" || option == "--output" || option == "--width" ||
                            option == "--height" || option == "--size" ||
                            option == "--samples" || option == "--seed" ||
-                           option == "--integrator" || option == "--max-depth";
+                           option == "--integrator" || option == "--max-depth" ||
+                           option == "--threads";
         if (!known) {
             const char* const problem =
                 option.starts_with('-') ? "unknown option " : "unexpected argument ";
@@ -137,6 +157,8 @@ Options parse_options(std::span<const std::string_view> arguments)
             options.max_depth = parse_integer(option, value, 0, max_ray_depth);
         } else if (option == "--samples") {
             options.samples = parse_samples(option, value);
+        } else if (option == "--threads") {
+            options.threads = parse_integer(option, value, 1, max_threads);
         } else if (option == "--seed") {
             options.seed = parse_integer(option, value, 0, std::numeric_limits<int>::max());
         } else if (option == "--width") {
@@ -193,11 +215,15 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
         err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "
             << options.height << " to " << options.output.string() << '\n';
 
-        const Image image = render(scene, *integrator,
-                                   {.width = options.width,
-                                    .height = options.height,
-                                    .samples_per_pixel = options.samples,
-                                    .seed = static_cast<std::uint64_t>(options.seed)});
+        const RenderSettings settings{.width = options.width,
+                                      .height = options.height,
+                                      .samples_per_pixel = options.samples,
+                                      .seed = static_cast<std::uint64_t>(options.seed),
+                                      .threads = options.threads.value_or(processor_threads())};
+        const auto start = std::chrono::steady_clock::now();
+        const Image image = render(scene, *integrator, settings);
+        err << "Rendered in " << in_seconds(std::chrono::steady_clock::now() - start) << " on "
+            << settings.threads << (settings.threads == 1 ? " thread" : " threads") << '\n';
         if (const std::size_t bad_pixels = count_non_finite(image); bad_pixels != 0) {
             err << "lumentrace: warning: " << bad_pixels
                 << " pixels have no finite value and are written as black\n";

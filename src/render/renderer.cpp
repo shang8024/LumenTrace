@@ -1,11 +1,19 @@
 #include "render/renderer.h"
 
+#include "render/parallel.h"
 #include "sampling/grid.h"
 #include "sampling/rng.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace lt {
+namespace {
+
+// The threads render the image in square tiles with this many pixels on a side.
+constexpr int tile_side = 16;
+
+}  // namespace
 
 Image render(const Scene& scene, const Integrator& integrator, const RenderSettings& settings)
 {
@@ -15,32 +23,47 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderSetti
     if (side == 0) {
         throw std::invalid_argument("The number of samples in a pixel must be a square");
     }
+    if (settings.threads < 1) {
+        throw std::invalid_argument("The number of threads must be at least 1");
+    }
 
     // The image plane spans [-1, 1] on both axes whatever the resolution.
     const double aspect = static_cast<double>(settings.width) / settings.height;
     const double pixel_width = 2.0 / settings.width;
     const double pixel_height = 2.0 / settings.height;
 
-    // Start at the top left. Image y grows upward while rows grow downward.
-    std::uint64_t pixel = 0;
-    for (int y = 0; y < settings.height; ++y) {
-        for (int x = 0; x < settings.width; ++x) {
-            // Each pixel has its own random numbers, so it does not matter
-            // which is rendered first.
-            Rng rng(mix_bits(mix_bits(settings.seed + 1) + pixel));
-            ++pixel;
+    const auto render_pixel = [&](int x, int y) {
+        // Each pixel has its own random numbers, so it does not matter which is
+        // rendered first.
+        const std::int64_t pixel = std::int64_t{y} * settings.width + x;
+        Rng rng(mix_bits(mix_bits(settings.seed + 1) + static_cast<std::uint64_t>(pixel)));
 
-            Color total;
-            sample_grid(side, rng, [&](double across, double down) {
-                const double sample_x = x + across;
-                const double sample_y = y + down;
-                const Ray ray = scene.camera.ray_at(-1.0 + sample_x * pixel_width,
-                                                    1.0 - sample_y * pixel_height, aspect);
-                total += integrator.radiance(scene, ray, rng);
-            });
-            image.at(x, y) = total * (1.0 / settings.samples_per_pixel);
+        // Image y grows upward while rows grow downward.
+        Color total;
+        sample_grid(side, rng, [&](double across, double down) {
+            const double sample_x = x + across;
+            const double sample_y = y + down;
+            const Ray ray = scene.camera.ray_at(-1.0 + sample_x * pixel_width,
+                                                1.0 - sample_y * pixel_height, aspect);
+            total += integrator.radiance(scene, ray, rng);
+        });
+        image.at(x, y) = total * (1.0 / settings.samples_per_pixel);
+    };
+
+    // Start at the top left.
+    const int columns = (settings.width + tile_side - 1) / tile_side;
+    const int rows = (settings.height + tile_side - 1) / tile_side;
+    parallel_for(columns * rows, settings.threads, [&](int tile) {
+        const int left = tile % columns * tile_side;
+        const int top = tile / columns * tile_side;
+        const int right = std::min(left + tile_side, settings.width);
+        const int bottom = std::min(top + tile_side, settings.height);
+        for (int y = top; y < bottom; ++y) {
+            for (int x = left; x < right; ++x) {
+                render_pixel(x, y);
+            }
         }
-    }
+    });
 
     return image;
 }

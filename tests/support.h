@@ -26,6 +26,23 @@ namespace test {
 
 inline constexpr double infinity = std::numeric_limits<double>::infinity();
 
+inline bool same_pixels(const lt::Image& a, const lt::Image& b)
+{
+    if (a.width() != b.width() || a.height() != b.height()) {
+        return false;
+    }
+    for (int y = 0; y < a.height(); ++y) {
+        for (int x = 0; x < a.width(); ++x) {
+            const lt::Color p = a.at(x, y);
+            const lt::Color q = b.at(x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // What an integrator sees along a ray, by the same random numbers every time.
 inline lt::Color seen(const lt::Integrator& integrator, const lt::Scene& scene, const lt::Ray& ray)
 {

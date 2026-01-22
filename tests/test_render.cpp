@@ -19,6 +19,7 @@
 #include <vector>
 
 using namespace lt;
+using test::same_pixels;
 
 namespace {
 
@@ -76,20 +77,6 @@ Scene leaning_edge()
     scene.add(std::make_unique<Quad>(
         Transform::from_axes({10, 0, 0}, {4, 10, 0}, {0, 0, 1}, {10.3, 0, -1})));
     return scene;
-}
-
-bool same_pixels(const Image& a, const Image& b)
-{
-    for (int y = 0; y < a.height(); ++y) {
-        for (int x = 0; x < a.width(); ++x) {
-            const Color p = a.at(x, y);
-            const Color q = b.at(x, y);
-            if (p.r != q.r || p.g != q.g || p.b != q.b) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 bool is_lit(const Color& color)

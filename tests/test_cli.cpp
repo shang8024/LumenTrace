@@ -7,6 +7,7 @@
 #include "render/renderer.h"
 #include "scene/presets.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <initializer_list>
@@ -14,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 using namespace lt;
@@ -76,6 +78,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     CHECK(options.height == 512);
     CHECK(options.samples == 1);
     CHECK(options.seed == 0);
+    CHECK(!options.threads.has_value());
 }
 
 TEST_CASE("cli: the image size can be set as a whole or one side at a time")
@@ -189,6 +192,18 @@ TEST_CASE("cli: the seed must be a whole number that is not negative")
         CHECK(contains(seed_error(seed), "--seed must be an integer from 0 to 2147483647"));
     }
     CHECK(parse({"--scene", "sphere", "--output", "a.png", "--seed", "7"}).seed == 7);
+}
+
+TEST_CASE("cli: the number of threads must be a whole number from 1 to 256")
+{
+    const auto threads_error = [](std::string_view threads) {
+        return usage_error({"--scene", "sphere", "--output", "a.png", "--threads", threads});
+    };
+    for (const std::string_view threads : {"0", "-1", "257", "all", "2.5", ""}) {
+        CHECK(contains(threads_error(threads), "--threads must be an integer from 1 to 256"));
+    }
+    CHECK(parse({"--scene", "sphere", "--output", "a.png", "--threads", "1"}).threads == 1);
+    CHECK(parse({"--scene", "sphere", "--output", "a.png", "--threads", "256"}).threads == 256);
 }
 
 TEST_CASE("cli: help goes to standard output and succeeds")
@@ -321,6 +336,29 @@ TEST_CASE("cli: the samples and the seed reach the renderer")
     write_ppm(expected, image);
     CHECK(rendered("4", "9") == test::read_file(expected));
     CHECK(rendered("4", "8") != test::read_file(expected));
+}
+
+TEST_CASE("cli: the program says how many threads it rendered on")
+{
+    const std::filesystem::path path = test::output_path("cli-threads.ppm");
+    const auto message = [&](std::initializer_list<std::string_view> threads) {
+        std::vector<std::string_view> arguments{"--scene", "sphere", "--size", "64", "--output"};
+        const std::string output = path.string();
+        arguments.push_back(output);
+        arguments.insert(arguments.end(), threads);
+        std::filesystem::remove(path);
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(run(arguments, out, err) == 0);
+        CHECK(test::read_file(path) == test::read_file(test::golden_path("sphere-64.ppm")));
+        return err.str();
+    };
+    CHECK(contains(message({"--threads", "1"}), " s on 1 thread\n"));
+    CHECK(contains(message({"--threads", "3"}), " s on 3 threads\n"));
+
+    const int processor_threads =
+        std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 256);
+    CHECK(contains(message({}), " s on " + std::to_string(processor_threads) + " thread"));
 }
 
 TEST_CASE("cli: the mirror depth reaches the integrator")
