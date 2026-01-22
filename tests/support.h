@@ -6,6 +6,8 @@
 #include "io/ppm.h"
 #include "math/color.h"
 #include "math/vec3.h"
+#include "render/integrator.h"
+#include "sampling/rng.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +25,13 @@
 namespace test {
 
 inline constexpr double infinity = std::numeric_limits<double>::infinity();
+
+// What an integrator sees along a ray, by the same random numbers every time.
+inline lt::Color seen(const lt::Integrator& integrator, const lt::Scene& scene, const lt::Ray& ray)
+{
+    lt::Rng rng(1);
+    return integrator.radiance(scene, ray, rng);
+}
 
 inline bool nearly_equal(lt::Vec3 a, lt::Vec3 b, double tolerance)
 {

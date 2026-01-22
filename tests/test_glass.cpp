@@ -40,12 +40,12 @@ TEST_CASE("glass: a surface is in part itself, in part a mirror and in part a wi
 
     // The ball's far side, seen from inside, reflects the white of its near side.
     const double white = 0.25 + 0.48 * (0.25 + 0.27);
-    CHECK_COLOR(WhittedIntegrator{2}.radiance(scene, forward), white + 0.48 * 0.48, white,
+    CHECK_COLOR(test::seen(WhittedIntegrator{2}, scene, forward), white + 0.48 * 0.48, white,
                 white + 0.27);
 
     // With one surface fewer, all that shows of the far side is its own colour.
-    CHECK_COLOR(WhittedIntegrator{1}.radiance(scene, forward), 0.73, 0.73, 1.0);
-    CHECK_COLOR(WhittedIntegrator{0}.radiance(scene, forward), 1, 1, 1);
+    CHECK_COLOR(test::seen(WhittedIntegrator{1}, scene, forward), 0.73, 0.73, 1.0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{0}, scene, forward), 1, 1, 1);
 }
 
 TEST_CASE("glass: a clear ball cannot be seen when all around it looks the same")
@@ -56,7 +56,7 @@ TEST_CASE("glass: a clear ball cannot be seen when all around it looks the same"
         scene.background = {1.0, 0.5, 0.25};
         for (double offset = 0.0; offset < 0.95; offset += 0.1) {
             const Ray ray{{offset, 0, 0}, {0, 0, -1}};
-            const Color seen = WhittedIntegrator{20}.radiance(scene, ray);
+            const Color seen = test::seen(WhittedIntegrator{20}, scene, ray);
             CHECK_NEAR(seen.r, 1.0, 1e-6);
             CHECK_NEAR(seen.g, 0.5, 1e-6);
             CHECK_NEAR(seen.b, 0.25, 1e-6);
@@ -72,7 +72,7 @@ TEST_CASE("glass: a ball bends light toward its focus")
     const auto green_seen = [](double ior, Vec3 from) {
         Scene scene = clear_ball(ior);
         scene.add(std::make_unique<Sphere>(Vec3{0, 0, -4.5}, 0.003), Material{.color = {0, 1, 0}});
-        return WhittedIntegrator{2}.radiance(scene, {from, {0, 0, -1}}).g;
+        return test::seen(WhittedIntegrator{2}, scene, {from, {0, 0, -1}}).g;
     };
     for (const Vec3 from : {Vec3{0.05, 0, 0}, Vec3{-0.05, 0, 0}, Vec3{0, 0.05, 0}}) {
         CHECK_NEAR(green_seen(1.5, from), 0.96 * 0.96, 1e-3);
@@ -92,7 +92,7 @@ TEST_CASE("glass: light inside glass meets its surface from the other side")
               Material{.transparency = 1.0});
     const auto seen_at = [&](double sine) {
         const Vec3 direction{sine, std::sqrt(1.0 - sine * sine), 0.0};
-        return WhittedIntegrator{1}.radiance(scene, {{0, 0, 0}, direction});
+        return test::seen(WhittedIntegrator{1}, scene, {{0, 0, 0}, direction});
     };
 
     // At 30 degrees some of the light gets out. Straight up, most of it does.
@@ -124,14 +124,14 @@ TEST_CASE("glass: the longer light goes through coloured glass, the more colour 
         const double reflected = fresnel_reflectance(std::sqrt(1.0 - sine * sine), 1.0 / 1.5);
         const double passed = (1.0 - reflected) * (1.0 - reflected);
         const Color color = left(2.0 * std::sqrt(4.0 - std::pow(distance / 1.5, 2.0)));
-        const Color seen = WhittedIntegrator{2}.radiance(scene, {{distance, 0, 5}, {0, 0, -1}});
+        const Color seen = test::seen(WhittedIntegrator{2}, scene, {{distance, 0, 5}, {0, 0, -1}});
         CHECK_NEAR(seen.r, reflected + passed * color.r, 1e-8);
         CHECK_NEAR(seen.g, reflected + passed * color.g, 1e-8);
         CHECK_NEAR(seen.b, reflected + passed * color.b, 1e-8);
     }
 
     // A ray that starts inside, half a unit from the surface.
-    const Color inside = WhittedIntegrator{1}.radiance(scene, {{0, 0, -4.5}, {0, 0, -1}});
+    const Color inside = test::seen(WhittedIntegrator{1}, scene, {{0, 0, -4.5}, {0, 0, -1}});
     CHECK_COLOR(inside, 0.96 * left(0.5).r, 0.96 * left(0.5).g, 0.96);
 }
 
@@ -141,5 +141,5 @@ TEST_CASE("glass: the colour of a surface that is not glass is on its outside al
     Scene scene;
     scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0),
               Material{.color = {0.5, 0.9, 1.0}, .reflectivity = 0.5});
-    CHECK_COLOR(WhittedIntegrator{3}.radiance(scene, forward), 0.5, 0.9, 1.0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{3}, scene, forward), 0.5, 0.9, 1.0);
 }

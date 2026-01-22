@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -44,7 +45,7 @@ Scene facing_mirrors()
 // They suit a camera that looks along -z with a field of view of 90 degrees.
 class PointKeeper final : public Integrator {
 public:
-    Color radiance(const Scene&, const Ray& ray) const override
+    Color radiance(const Scene&, const Ray& ray, Rng&) const override
     {
         points.push_back({-ray.direction.x / ray.direction.z,
                           -ray.direction.y / ray.direction.z, 0.0});
@@ -52,6 +53,18 @@ public:
     }
 
     mutable std::vector<Vec3> points;
+};
+
+// Keeps the first of the random numbers that it gets for each sample.
+class NumberKeeper final : public Integrator {
+public:
+    Color radiance(const Scene&, const Ray&, Rng& rng) const override
+    {
+        numbers.push_back(rng.uniform());
+        return {};
+    }
+
+    mutable std::vector<double> numbers;
 };
 
 // White to the right of a straight edge that crosses the image plane at
@@ -247,6 +260,24 @@ TEST_CASE("render: no two pixels have the same random numbers")
     }
 }
 
+TEST_CASE("render: each sample has its own random numbers for the lighting")
+{
+    for (const int samples : {1, 16}) {
+        const NumberKeeper keeper;
+        static_cast<void>(
+            render(Scene{}, keeper, {.width = 8, .height = 4, .samples_per_pixel = samples}));
+        std::vector<double> numbers = keeper.numbers;
+        CHECK(std::ssize(numbers) == 32 * samples);
+        std::sort(numbers.begin(), numbers.end());
+        CHECK(std::adjacent_find(numbers.begin(), numbers.end()) == numbers.end());
+
+        const NumberKeeper again;
+        static_cast<void>(
+            render(Scene{}, again, {.width = 8, .height = 4, .samples_per_pixel = samples}));
+        CHECK(again.numbers == keeper.numbers);
+    }
+}
+
 TEST_CASE("render: the seed decides the image")
 {
     const Scene scene = make_scene("lights");
@@ -321,7 +352,7 @@ TEST_CASE("ambient: colour is material colour x ambient share x ambient light")
               Material{.color = {1.0, 0.5, 0.2}, .ambient = 0.5});
 
     const AmbientIntegrator ambient;
-    CHECK_COLOR(ambient.radiance(scene, {{0, 0, 0}, {0, 0, -1}}), 0.5, 0.2, 0.05);
+    CHECK_COLOR(test::seen(ambient, scene, {{0, 0, 0}, {0, 0, -1}}), 0.5, 0.2, 0.05);
 }
 
 TEST_CASE("ambient: a ray that hits nothing sees the background")
@@ -329,8 +360,8 @@ TEST_CASE("ambient: a ray that hits nothing sees the background")
     Scene scene = sphere_ahead(90.0);
     scene.background = {0.1, 0.2, 0.3};
     const AmbientIntegrator ambient;
-    CHECK_COLOR(ambient.radiance(scene, {{0, 0, 0}, {0, 1, 0}}), 0.1, 0.2, 0.3);
-    CHECK_COLOR(ambient.radiance(scene, {{0, 0, 0}, {0, 0, 1}}), 0.1, 0.2, 0.3);  // Behind.
+    CHECK_COLOR(test::seen(ambient, scene, {{0, 0, 0}, {0, 1, 0}}), 0.1, 0.2, 0.3);
+    CHECK_COLOR(test::seen(ambient, scene, {{0, 0, 0}, {0, 0, 1}}), 0.1, 0.2, 0.3);  // Behind.
 }
 
 TEST_CASE("ambient: the nearest surface hides the ones behind it")
@@ -341,9 +372,9 @@ TEST_CASE("ambient: the nearest surface hides the ones behind it")
     scene.add(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0), Material{.color = {1, 0, 0}});
 
     const AmbientIntegrator ambient;
-    CHECK_COLOR(ambient.radiance(scene, {{0, 0, 0}, {0, 0, -1}}), 1, 0, 0);
+    CHECK_COLOR(test::seen(ambient, scene, {{0, 0, 0}, {0, 0, -1}}), 1, 0, 0);
     // Past the sphere's edge the square shows.
-    CHECK_COLOR(ambient.radiance(scene, {{0, 0, 0}, normalized({2.5, 0, -5})}), 0, 0, 1);
+    CHECK_COLOR(test::seen(ambient, scene, {{0, 0, 0}, normalized({2.5, 0, -5})}), 0, 0, 1);
 }
 
 TEST_CASE("normals: each axis has its own colour")
@@ -351,10 +382,10 @@ TEST_CASE("normals: each axis has its own colour")
     const Scene scene = sphere_ahead(90.0);
     const NormalIntegrator normals;
     // The points of the sphere nearest +z, +x, +y and -x.
-    CHECK_COLOR(normals.radiance(scene, {{0, 0, 0}, {0, 0, -1}}), 0.5, 0.5, 1.0);
-    CHECK_COLOR(normals.radiance(scene, {{5, 0, -3}, {-1, 0, 0}}), 1.0, 0.5, 0.5);
-    CHECK_COLOR(normals.radiance(scene, {{0, 5, -3}, {0, -1, 0}}), 0.5, 1.0, 0.5);
-    CHECK_COLOR(normals.radiance(scene, {{-5, 0, -3}, {1, 0, 0}}), 0.0, 0.5, 0.5);
+    CHECK_COLOR(test::seen(normals, scene, {{0, 0, 0}, {0, 0, -1}}), 0.5, 0.5, 1.0);
+    CHECK_COLOR(test::seen(normals, scene, {{5, 0, -3}, {-1, 0, 0}}), 1.0, 0.5, 0.5);
+    CHECK_COLOR(test::seen(normals, scene, {{0, 5, -3}, {0, -1, 0}}), 0.5, 1.0, 0.5);
+    CHECK_COLOR(test::seen(normals, scene, {{-5, 0, -3}, {1, 0, 0}}), 0.0, 0.5, 0.5);
 }
 
 TEST_CASE("phong: a ray sees the light its surface sends back along it")
@@ -371,11 +402,11 @@ TEST_CASE("phong: a ray sees the light its surface sends back along it")
     // the highlight at 0.3 x lamp.
     const double diffuse = 0.5 * std::sqrt(0.5);
     const PhongIntegrator phong;
-    const Color seen = phong.radiance(scene, {{2, 2, 0}, normalized({-1, -1, 0})});
+    const Color seen = test::seen(phong, scene, {{2, 2, 0}, normalized({-1, -1, 0})});
     CHECK_COLOR(seen, 0.2 * (0.05 + diffuse) + 0.3, 0.4 * (0.05 + 0.5 * diffuse) + 0.15, 0.04);
 
     // From the lamp's own side the highlight is far away: cos(90 degrees).
-    const Color other_side = phong.radiance(scene, {{-2, 2, 0}, normalized({1, -1, 0})});
+    const Color other_side = test::seen(phong, scene, {{-2, 2, 0}, normalized({1, -1, 0})});
     CHECK_COLOR(other_side, 0.2 * (0.05 + diffuse), 0.4 * (0.05 + 0.5 * diffuse), 0.04);
 }
 
@@ -385,8 +416,8 @@ TEST_CASE("phong: a ray that hits nothing sees the background")
     scene.background = {0.1, 0.2, 0.3};
     scene.lights = {{.position = {0, 5, 0}}};
     const PhongIntegrator phong;
-    CHECK_COLOR(phong.radiance(scene, {{0, 0, 0}, {0, 1, 0}}), 0.1, 0.2, 0.3);
-    CHECK_COLOR(phong.radiance(scene, {{0, 0, 0}, {0, 0, 1}}), 0.1, 0.2, 0.3);  // Behind.
+    CHECK_COLOR(test::seen(phong, scene, {{0, 0, 0}, {0, 1, 0}}), 0.1, 0.2, 0.3);
+    CHECK_COLOR(test::seen(phong, scene, {{0, 0, 0}, {0, 0, 1}}), 0.1, 0.2, 0.3);  // Behind.
 }
 
 TEST_CASE("phong: a lamp at the centre lights the inside of a sphere evenly")
@@ -414,9 +445,9 @@ TEST_CASE("phong: both sides of a flat shape can be lit")
     const PhongIntegrator phong;
 
     scene.lights = {{.position = {0, 0, 2}}};
-    CHECK_COLOR(phong.radiance(scene, ray), 0.6, 0.6, 0.6);
+    CHECK_COLOR(test::seen(phong, scene, ray), 0.6, 0.6, 0.6);
     scene.lights = {{.position = {0, 0, -9}}};
-    CHECK_COLOR(phong.radiance(scene, ray), 0.1, 0.1, 0.1);
+    CHECK_COLOR(test::seen(phong, scene, ray), 0.1, 0.1, 0.1);
 }
 
 TEST_CASE("phong: a shadow covers the pixels geometry predicts")
@@ -470,9 +501,9 @@ TEST_CASE("whitted: a mirror shows the background once, in proportion")
 
     // Both sides of the square are mirrors.
     const WhittedIntegrator whitted(5);
-    CHECK_COLOR(whitted.radiance(scene, {{1, 1, 0}, normalized({-1, -1, 0})}), 0.35, 0.45, 0.55);
-    CHECK_COLOR(whitted.radiance(scene, {{1, -1, 0}, normalized({-1, 1, 0})}), 0.35, 0.45, 0.55);
-    CHECK_COLOR(whitted.radiance(scene, {{1, 1, 0}, {1, 0, 0}}), 0.2, 0.6, 1.0);  // Misses it.
+    CHECK_COLOR(test::seen(whitted, scene, {{1, 1, 0}, normalized({-1, -1, 0})}), 0.35, 0.45, 0.55);
+    CHECK_COLOR(test::seen(whitted, scene, {{1, -1, 0}, normalized({-1, 1, 0})}), 0.35, 0.45, 0.55);
+    CHECK_COLOR(test::seen(whitted, scene, {{1, 1, 0}, {1, 0, 0}}), 0.2, 0.6, 1.0);  // Misses it.
 }
 
 TEST_CASE("whitted: a flat mirror shows things as far behind it as they are in front")
@@ -488,10 +519,10 @@ TEST_CASE("whitted: a flat mirror shows things as far behind it as they are in f
     const WhittedIntegrator whitted(5);
     const Vec3 eye{1, 0, 0};
     const auto toward = [&](Vec3 target) { return Ray{eye, normalized(target - eye)}; };
-    CHECK_COLOR(whitted.radiance(scene, toward({-2, 0, -3})), 1, 0, 0);
+    CHECK_COLOR(test::seen(whitted, scene, toward({-2, 0, -3})), 1, 0, 0);
     for (const double side : {-1.0, 1.0}) {
-        CHECK_COLOR(whitted.radiance(scene, toward({-2, 0.299 * side, -3})), 1, 0, 0);
-        CHECK_COLOR(whitted.radiance(scene, toward({-2, 0.303 * side, -3})), 0, 0, 1);
+        CHECK_COLOR(test::seen(whitted, scene, toward({-2, 0.299 * side, -3})), 1, 0, 0);
+        CHECK_COLOR(test::seen(whitted, scene, toward({-2, 0.303 * side, -3})), 0, 0, 1);
     }
 }
 
@@ -515,12 +546,12 @@ TEST_CASE("whitted: the depth limits the bounces between two mirrors")
     // last one within the limit gives its own colour alone.
     const Scene scene = facing_mirrors();
     const Ray ray{{0, 0, 0}, {0, 0, -1}};
-    CHECK_COLOR(WhittedIntegrator{0}.radiance(scene, ray), 1, 0, 0);
-    CHECK_COLOR(WhittedIntegrator{1}.radiance(scene, ray), 0.5, 0.5, 0);
-    CHECK_COLOR(WhittedIntegrator{2}.radiance(scene, ray), 0.75, 0.25, 0);
-    CHECK_COLOR(WhittedIntegrator{3}.radiance(scene, ray), 0.625, 0.375, 0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{0}, scene, ray), 1, 0, 0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{1}, scene, ray), 0.5, 0.5, 0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{2}, scene, ray), 0.75, 0.25, 0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{3}, scene, ray), 0.625, 0.375, 0);
     // Endless bounces would give red 1/2 + 1/8 + 1/32 + ... = 2/3.
-    CHECK_COLOR(WhittedIntegrator{64}.radiance(scene, ray), 2.0 / 3, 1.0 / 3, 0);
+    CHECK_COLOR(test::seen(WhittedIntegrator{64}, scene, ray), 2.0 / 3, 1.0 / 3, 0);
 
     CHECK_THROWS_AS(WhittedIntegrator{-1}, std::invalid_argument);
 }
@@ -529,12 +560,15 @@ TEST_CASE("whitted: the options set the depth")
 {
     const Scene scene = facing_mirrors();
     const Ray ray{{0, 0, 0}, {0, 0, -1}};
-    CHECK_COLOR(make_integrator("whitted", {.max_depth = 0})->radiance(scene, ray), 1, 0, 0);
-    CHECK_COLOR(make_integrator("whitted", {.max_depth = 2})->radiance(scene, ray), 0.75, 0.25, 0);
+    const auto seen_with = [&](const IntegratorOptions& options) {
+        return test::seen(*make_integrator("whitted", options), scene, ray);
+    };
+    CHECK_COLOR(seen_with({.max_depth = 0}), 1, 0, 0);
+    CHECK_COLOR(seen_with({.max_depth = 2}), 0.75, 0.25, 0);
     CHECK_THROWS_AS(make_integrator("whitted", {.max_depth = -1}), std::invalid_argument);
 
     // Five bounces unless told otherwise: 1/2 + 1/8 + 1/32 red.
-    CHECK_COLOR(make_integrator("whitted")->radiance(scene, ray), 0.65625, 0.34375, 0);
+    CHECK_COLOR(seen_with({}), 0.65625, 0.34375, 0);
 }
 
 TEST_CASE("presets: every scene renders with every integrator")

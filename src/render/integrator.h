@@ -2,6 +2,7 @@
 
 #include "math/color.h"
 #include "math/ray.h"
+#include "sampling/rng.h"
 #include "scene/scene.h"
 
 #include <memory>
@@ -17,28 +18,30 @@ public:
     virtual ~Integrator() = default;
 
     // The light that reaches the ray's origin from the direction it looks in.
-    virtual Color radiance(const Scene& scene, const Ray& ray) const = 0;
+    // If it takes chance to find, the numbers come from rng, and the average of
+    // many answers is the right one.
+    virtual Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const = 0;
 };
 
 // The surface colour scaled by its ambient reflectance and the scene's
 // ambient light. Nothing else in the scene affects a point's colour.
 class AmbientIntegrator final : public Integrator {
 public:
-    Color radiance(const Scene& scene, const Ray& ray) const override;
+    Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const override;
 };
 
 // Shows the surface normal as a colour. Each component goes from [-1, 1] to
 // [0, 1], so a surface facing +x is reddish, +y greenish and +z bluish.
 class NormalIntegrator final : public Integrator {
 public:
-    Color radiance(const Scene& scene, const Ray& ray) const override;
+    Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const override;
 };
 
 // Ambient light plus diffuse light and highlights from the scene's lamps. See
 // direct_lighting.
 class PhongIntegrator final : public Integrator {
 public:
-    Color radiance(const Scene& scene, const Ray& ray) const override;
+    Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const override;
 };
 
 // Phong shading plus mirrors and glass, as in Whitted's ray tracer. A ray that
@@ -50,7 +53,7 @@ public:
     // from. The next one is shaded as if it were neither. Must not be negative.
     explicit WhittedIntegrator(int max_depth);
 
-    Color radiance(const Scene& scene, const Ray& ray) const override;
+    Color radiance(const Scene& scene, const Ray& ray, Rng& rng) const override;
 
 private:
     int max_depth_;

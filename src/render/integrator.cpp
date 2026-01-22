@@ -74,7 +74,7 @@ Color trace(const Scene& scene, const Ray& ray, int bounces_left)
 
 }  // namespace
 
-Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
+Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
     if (!hit) {
@@ -84,7 +84,7 @@ Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
     return ambient_lighting(scene, *hit);
 }
 
-Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray) const
+Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
     if (!hit) {
@@ -95,7 +95,7 @@ Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray) const
     return {0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
 }
 
-Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
     if (!hit) {
@@ -113,7 +113,7 @@ WhittedIntegrator::WhittedIntegrator(int max_depth)
     }
 }
 
-Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray) const
+Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     return trace(scene, ray, max_depth_);
 }

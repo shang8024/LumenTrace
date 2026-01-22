@@ -47,7 +47,7 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderSetti
                     const double sample_y = y + (row + place_in_cell()) / cells;
                     const Ray ray = scene.camera.ray_at(-1.0 + sample_x * pixel_width,
                                                         1.0 - sample_y * pixel_height, aspect);
-                    total += integrator.radiance(scene, ray);
+                    total += integrator.radiance(scene, ray, rng);
                 }
             }
             image.at(x, y) = total * (1.0 / settings.samples_per_pixel);

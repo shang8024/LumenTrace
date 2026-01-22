@@ -101,6 +101,9 @@ MUTATIONS = [
     ('renderer: averaged over one side of the grid', RENDERER,
      'total * (1.0 / settings.samples_per_pixel)', 'total * (1.0 / cells)'),
     ('renderer: pixels share their random numbers', RENDERER, '++pixel;', ';'),
+    ('renderer: samples share their random numbers', RENDERER,
+     'total += integrator.radiance(scene, ray, rng);',
+     'Rng copy(pixel); total += integrator.radiance(scene, ray, copy);'),
     ('renderer: seed ignored', RENDERER, 'mix_bits(settings.seed + 1)', 'mix_bits(1)'),
     ('renderer: any number of samples accepted', RENDERER,
      'return side * side == samples_per_pixel ? side : 0;', 'return side;'),
@@ -128,10 +131,10 @@ MUTATIONS = [
 
     return ambient_lighting'''),
     ('ambient: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray) const
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
     ('phong: background ignored', INTEGRATOR,
@@ -144,10 +147,10 @@ MUTATIONS = [
 
     return direct_lighting'''),
     ('phong: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray) const
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
     ('phong: the viewer is on the far side', INTEGRATOR,
