@@ -19,6 +19,8 @@ struct Options {
     int width = 512;
     int height = 512;
     int samples = 1;
+    int light_samples = 16;
+    std::string sampler = "jittered";
     int seed = 0;
     std::optional<int> threads;  // If not given, as many as the processor runs at once.
 };

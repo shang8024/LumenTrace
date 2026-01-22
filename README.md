@@ -51,7 +51,9 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--samples N` | How many rays go through each pixel: a square number from 1 to 65536. More give smoother edges and take longer. The default is 1 |
+| `--samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. The default is 1, which is no anti-aliasing |
+| `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16 |
+| `--sampler NAME` | Where these rays go: `regular` is the centre of each cell of a grid, `jittered` (default) a random place in each cell, and `random` any places at all |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. The default is 5 |
@@ -97,6 +99,19 @@ A shadow is sharp where the object stands and grows softer with distance.
 lumentrace --scene scenes/soft-shadows.json --width 720 --height 480 --samples 16 --output soft-shadows.png
 ```
 
+Where the samples of the lamp go makes a difference. At the same 16 for each
+point, a regular grid draws the shadow's edge in steps. Random places turn the
+steps into noise, and one random place in each cell of the grid keeps the noise
+low.
+
+| `--sampler regular` | `--sampler jittered` | `--sampler random` |
+| --- | --- | --- |
+| ![Shadows with steps](docs/images/sampler-regular.png) | ![Shadows with a little noise](docs/images/sampler-jittered.png) | ![Shadows with more noise](docs/images/sampler-random.png) |
+
+```sh
+lumentrace --scene scenes/soft-shadows.json --width 360 --height 240 --sampler regular --output sampler-regular.png
+```
+
 ## Speed
 
 The threads share the work, and the image does not depend on their number.
@@ -118,8 +133,9 @@ slowly from there.
 
 ## Scene files
 
-A scene file is a JSON file. The folder `scenes` has one for each
-built-in scene, and more for the [pictures](#pictures).
+A scene file is a JSON file. It describes what there is to see, and the
+[options](#render) say how to render it. The folder `scenes` has one file for
+each built-in scene, and more for the [pictures](#pictures).
 
 ```json
 {
@@ -214,7 +230,7 @@ ThreadSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 353 bugs on its list.
+tests catch all 367 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -225,7 +241,7 @@ python tools/mutation_check.py
 | Folder | Contents |
 | --- | --- |
 | `src/math` | Vectors, colours, rays, affine transforms and the laws of refraction |
-| `src/sampling` | Random numbers |
+| `src/sampling` | Random numbers and sample patterns |
 | `src/image` | The image buffer and the sRGB curve |
 | `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
 | `src/scene` | Camera, lights, textures, materials, the scene and the built-in scenes |
@@ -258,8 +274,8 @@ folders above it in the table.
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.
 - Light does not fade with distance, and highlights take the colour of the
-  light, as in the classic Phong model. An area light is a grid of small
-  point lights.
+  light, as in the classic Phong model. An area light is many small point
+  lights.
 - A hit has a place in the picture that covers the surface: `u` from 0 at
   the left to 1 at the right, and `v` from 0 at the bottom to 1 at the top.
   Seen from outside, the picture is not mirrored.
@@ -268,9 +284,8 @@ folders above it in the table.
 - Glass has air around it. It must be a closed shape, so not a square, and
   two glass shapes must not overlap. Its `color` is what is left of white
   light after one unit of glass. Its shadow is as dark as any other.
-- A pixel's samples lie one in each cell of a grid, at a random place. The
-  random numbers depend only on the seed and the pixel, so neither the order
-  of the pixels nor the number of threads matters.
+- The random numbers depend only on the seed and the pixel, so neither the
+  order of the pixels nor the number of threads matters.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
   written. PNG files hold the values on the sRGB curve, as viewers expect.

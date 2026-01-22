@@ -76,7 +76,7 @@ class MeetingIntegrator final : public Integrator {
 public:
     explicit MeetingIntegrator(int threads) : meeting_(threads) {}
 
-    Color radiance(const Scene&, const Ray&, Rng&) const override
+    Color radiance(const Scene&, const Ray&, Sampler&) const override
     {
         if (counter_.add()) {
             meeting_.arrive();
@@ -94,7 +94,7 @@ private:
 // Shows the direction of each ray.
 class DirectionIntegrator final : public Integrator {
 public:
-    Color radiance(const Scene&, const Ray& ray, Rng&) const override
+    Color radiance(const Scene&, const Ray& ray, Sampler&) const override
     {
         return {ray.direction.x, ray.direction.y, ray.direction.z};
     }
@@ -102,7 +102,7 @@ public:
 
 class FailingIntegrator final : public Integrator {
 public:
-    Color radiance(const Scene&, const Ray&, Rng&) const override
+    Color radiance(const Scene&, const Ray&, Sampler&) const override
     {
         throw std::runtime_error("no light");
     }

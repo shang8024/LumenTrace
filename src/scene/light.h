@@ -26,10 +26,6 @@ struct AreaLight {
 
     // Filters the light, if there is one, as the picture that covers the front.
     std::shared_ptr<const Texture> texture{};
-
-    // A square number. The front is cut into that many cells, and each place is
-    // lit from a random point of each. With 1, it is lit from the centre.
-    int samples = 16;
 };
 
 }  // namespace lt

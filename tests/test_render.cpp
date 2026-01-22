@@ -5,7 +5,7 @@
 #include "geometry/sphere.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
-#include "sampling/grid.h"
+#include "sampling/sampler.h"
 #include "scene/presets.h"
 
 #include <algorithm>
@@ -47,7 +47,7 @@ Scene facing_mirrors()
 // They suit a camera that looks along -z with a field of view of 90 degrees.
 class PointKeeper final : public Integrator {
 public:
-    Color radiance(const Scene&, const Ray& ray, Rng&) const override
+    Color radiance(const Scene&, const Ray& ray, Sampler&) const override
     {
         points.push_back({-ray.direction.x / ray.direction.z,
                           -ray.direction.y / ray.direction.z, 0.0});
@@ -57,12 +57,13 @@ public:
     mutable std::vector<Vec3> points;
 };
 
-// Keeps the first of the random numbers that it gets for each sample.
+// Samples a square four times for each ray, and keeps how far across the samples
+// are.
 class NumberKeeper final : public Integrator {
 public:
-    Color radiance(const Scene&, const Ray&, Rng& rng) const override
+    Color radiance(const Scene&, const Ray&, Sampler& sampler) const override
     {
-        numbers.push_back(rng.uniform());
+        sampler.sample_square(2, [&](double x, double) { numbers.push_back(x); });
         return {};
     }
 
@@ -255,7 +256,7 @@ TEST_CASE("render: each sample has its own random numbers for the lighting")
         static_cast<void>(
             render(Scene{}, keeper, {.width = 8, .height = 4, .samples_per_pixel = samples}));
         std::vector<double> numbers = keeper.numbers;
-        CHECK(std::ssize(numbers) == 32 * samples);
+        CHECK(std::ssize(numbers) == 4 * 32 * samples);
         std::sort(numbers.begin(), numbers.end());
         CHECK(std::adjacent_find(numbers.begin(), numbers.end()) == numbers.end());
 
@@ -264,6 +265,31 @@ TEST_CASE("render: each sample has its own random numbers for the lighting")
             render(Scene{}, again, {.width = 8, .height = 4, .samples_per_pixel = samples}));
         CHECK(again.numbers == keeper.numbers);
     }
+}
+
+TEST_CASE("render: the samples are where they are asked to be")
+{
+    // One pixel fills the image plane, which goes from -1 to 1.
+    const auto points = [](SamplePattern pattern, int samples) {
+        const PointKeeper keeper;
+        static_cast<void>(render(
+            Scene{}, keeper,
+            {.width = 1, .height = 1, .samples_per_pixel = samples, .pattern = pattern}));
+        return keeper.points;
+    };
+    const std::vector<Vec3> regular = points(SamplePattern::regular, 4);
+    REQUIRE(regular.size() == 4);
+    CHECK(test::nearly_equal(regular[0], {-0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(regular[1], {0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(regular[2], {-0.5, -0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(regular[3], {0.5, -0.5, 0}, 1e-15));
+    CHECK(!test::nearly_equal(points(SamplePattern::random, 1).at(0), {0, 0, 0}, 1e-3));
+
+    // So are those that an integrator takes.
+    const NumberKeeper keeper;
+    static_cast<void>(
+        render(Scene{}, keeper, {.width = 1, .height = 1, .pattern = SamplePattern::regular}));
+    CHECK((keeper.numbers == std::vector<double>{0.25, 0.75, 0.25, 0.75}));
 }
 
 TEST_CASE("render: the seed decides the image")
@@ -277,6 +303,21 @@ TEST_CASE("render: the seed decides the image")
     CHECK(same_pixels(with_seed(0), with_seed(0)));
     CHECK(same_pixels(with_seed(3), with_seed(3)));
     CHECK(!same_pixels(with_seed(0), with_seed(3)));
+}
+
+TEST_CASE("render: without chance the seed makes no difference")
+{
+    Scene scene = make_scene("lights");
+    scene.add_panel({.placement = Transform::translate({0, 6, 0}) * Transform::rotate_x(90)});
+    const auto with_seed = [&](std::uint64_t seed) {
+        return render(scene, PhongIntegrator{},
+                      {.width = 24,
+                       .height = 16,
+                       .samples_per_pixel = 4,
+                       .pattern = SamplePattern::regular,
+                       .seed = seed});
+    };
+    CHECK(same_pixels(with_seed(0), with_seed(3)));
 }
 
 TEST_CASE("render: a pixel on an edge gets the share of it that is covered")
@@ -557,6 +598,37 @@ TEST_CASE("whitted: the options set the depth")
 
     // Five bounces unless told otherwise: 1/2 + 1/8 + 1/32 red.
     CHECK_COLOR(seen_with({}), 0.65625, 0.34375, 0);
+}
+
+TEST_CASE("light samples: an integrator takes as many as it is told to")
+{
+    // A wall hides two fifths of a lamp from a point of the floor, but not its
+    // centre. The lamp is 100 up and 2 wide. The wall is 1 up and ends at x = 0.
+    Scene scene;
+    scene.add(std::make_unique<Quad>(Transform::rotate_x(-90)),
+              Material{.ambient = 0.0, .diffuse = 1.0});
+    scene.add(std::make_unique<Quad>(Transform::translate({-50, 1, 0}) * Transform::rotate_x(90) *
+                                     Transform::scale(50)));
+    scene.area_lights = {
+        {.placement = Transform::translate({0, 100, 0}) * Transform::rotate_x(90)}};
+    const Ray ray{{0.2 / 99.0, 0.5, 0}, {0, -1, 0}};
+
+    CHECK_NEAR(test::seen(PhongIntegrator{100}, scene, ray).r, 0.6, 1e-3);
+    CHECK_NEAR(test::seen(WhittedIntegrator{5, 100}, scene, ray).r, 0.6, 1e-3);
+    CHECK_NEAR(test::seen(PhongIntegrator{1}, scene, ray).r, 1.0, 1e-3);
+    CHECK_NEAR(test::seen(WhittedIntegrator{5, 1}, scene, ray).r, 1.0, 1e-3);
+    for (const std::string_view name : {"phong", "whitted"}) {
+        const auto seen = [&](int samples) {
+            return test::seen(*make_integrator(name, {.light_samples = samples}), scene, ray).r;
+        };
+        CHECK_NEAR(seen(100), 0.6, 1e-3);
+        CHECK_NEAR(seen(1), 1.0, 1e-3);
+    }
+
+    for (const int samples : {0, -1, 2, 15}) {
+        CHECK_THROWS_AS(PhongIntegrator{samples}, std::invalid_argument);
+        CHECK_THROWS_AS((WhittedIntegrator{5, samples}), std::invalid_argument);
+    }
 }
 
 TEST_CASE("presets: every scene renders with every integrator")

@@ -5,7 +5,7 @@
 #include "io/scene_file.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
-#include "sampling/grid.h"
+#include "sampling/sampler.h"
 #include "scene/presets.h"
 
 #include <algorithm>
@@ -113,7 +113,12 @@ std::string usage()
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
-           "  --samples N         Rays through each pixel, a square number (default 1)\n"
+           "  --samples N         Anti-aliasing: rays through each pixel, a square number\n"
+           "                      (default 1)\n"
+           "  --light-samples N   Soft shadows: rays to each area light, a square number\n"
+           "                      (default 16)\n"
+           "  --sampler NAME      Where these rays go: " + joined(sample_pattern_names()) + "\n"
+           "                      (default jittered)\n"
            "  --seed N            Choose other random numbers (default 0)\n"
            "  --integrator NAME   Lighting method: " + joined(integrator_names()) +
            " (default whitted)\n"
@@ -134,7 +139,8 @@ Options parse_options(std::span<const std::string_view> arguments)
 
         const bool known = option == "--scene" || option == "--output" || option == "--width" ||
                            option == "--height" || option == "--size" ||
-                           option == "--samples" || option == "--seed" ||
+                           option == "--samples" || option == "--light-samples" ||
+                           option == "--sampler" || option == "--seed" ||
                            option == "--integrator" || option == "--max-depth" ||
                            option == "--threads";
         if (!known) {
@@ -157,6 +163,10 @@ Options parse_options(std::span<const std::string_view> arguments)
             options.max_depth = parse_integer(option, value, 0, max_ray_depth);
         } else if (option == "--samples") {
             options.samples = parse_samples(option, value);
+        } else if (option == "--light-samples") {
+            options.light_samples = parse_samples(option, value);
+        } else if (option == "--sampler") {
+            options.sampler = value;
         } else if (option == "--threads") {
             options.threads = parse_integer(option, value, 1, max_threads);
         } else if (option == "--seed") {
@@ -180,6 +190,10 @@ Options parse_options(std::span<const std::string_view> arguments)
     if (!contains(integrator_names(), options.integrator)) {
         throw UsageError("unknown integrator " + in_quotes(options.integrator) +
                          "; choose one of: " + joined(integrator_names()));
+    }
+    if (!contains(sample_pattern_names(), options.sampler)) {
+        throw UsageError("unknown sampler " + in_quotes(options.sampler) +
+                         "; choose one of: " + joined(sample_pattern_names()));
     }
     if (options.output.empty()) {
         throw UsageError("--output is required");
@@ -210,14 +224,16 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
         }
 
         const Scene scene = open_scene(options.scene);
-        const std::unique_ptr<Integrator> integrator =
-            make_integrator(options.integrator, {.max_depth = options.max_depth});
+        const std::unique_ptr<Integrator> integrator = make_integrator(
+            options.integrator,
+            {.max_depth = options.max_depth, .light_samples = options.light_samples});
         err << "Rendering scene " << in_quotes(options.scene) << " at " << options.width << " x "
             << options.height << " to " << options.output.string() << '\n';
 
         const RenderSettings settings{.width = options.width,
                                       .height = options.height,
                                       .samples_per_pixel = options.samples,
+                                      .pattern = sample_pattern(options.sampler),
                                       .seed = static_cast<std::uint64_t>(options.seed),
                                       .threads = options.threads.value_or(processor_threads())};
         const auto start = std::chrono::steady_clock::now();

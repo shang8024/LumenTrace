@@ -50,6 +50,7 @@ add_library(lumentrace_core STATIC
     src/render/renderer.cpp
     src/render/shading.cpp
     src/sampling/rng.cpp
+    src/sampling/sampler.cpp
     src/scene/camera.cpp
     src/scene/presets.cpp
     src/scene/scene.cpp

@@ -24,7 +24,6 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 CAMERA = 'src/scene/camera.cpp'
 RENDERER = 'src/render/renderer.cpp'
 PARALLEL = 'src/render/parallel.cpp'
-GRID = 'src/sampling/grid.h'
 INTEGRATOR = 'src/render/integrator.cpp'
 SHADING = 'src/render/shading.cpp'
 SHAPE = 'src/geometry/shape.cpp'
@@ -51,6 +50,8 @@ UV = 'src/math/uv.h'
 OPTICS = 'src/math/optics.h'
 COLOR = 'src/math/color.h'
 RNG = 'src/sampling/rng.cpp'
+SAMPLER = 'src/sampling/sampler.cpp'
+SAMPLER_HEADER = 'src/sampling/sampler.h'
 
 AMBIENT = 'material.color_at(hit.hit.uv) * material.ambient * scene.ambient_light'
 NORMAL_COLOR = '{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)}'
@@ -60,6 +61,7 @@ QUAD_BOUNDS = 'std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0'
 QUAD_RANGE = 'if (!(t > t_min && t < t_max)) {'
 LOCAL_DIRECTION = 'multiply(inverse_, ray.direction)}'
 CLAMP = 'std::clamp(value, 0.0, 1.0)'
+CENTRED = 'pattern_ == SamplePattern::regular || side == 1'
 
 MUTATIONS = [
     ('camera: position ignored', CAMERA, ': position_(position)', ': position_(Vec3{})'),
@@ -85,20 +87,26 @@ MUTATIONS = [
     ('camera: field of view not validated', CAMERA,
      '!(vertical_fov_degrees > 0.0 && vertical_fov_degrees < 180.0)', 'false'),
 
-    ('grid: single samples not in the centre in either direction', GRID,
-     'side == 1 ? 0.5 : rng.uniform()', 'side == 1 ? 0.0 : rng.uniform()'),
-    ('grid: single samples at random places', GRID, 'side == 1 ? 0.5 : rng.uniform()',
-     'rng.uniform()'),
-    ('grid: samples in the centre of their cells', GRID, 'side == 1 ? 0.5 : rng.uniform()',
-     'side == 0 ? rng.uniform() : 0.5'),
-    ('grid: samples anywhere in the square', GRID,
-     '(column + place_in_cell()) / side', 'place_in_cell() + 0 * column'),
-    ('grid: samples use the same cells across as down', GRID,
-     '(row + place_in_cell()) / side', '(column + place_in_cell()) / side'),
-    ('grid: samples on the diagonal of their cells', GRID,
-     '(row + place_in_cell()) / side', '(row + (x * side - std::floor(x * side))) / side'),
-    ('grid: any number of samples accepted', GRID, 'return side * side == samples ? side : 0;',
-     'return side;'),
+    ('sampler: a cell begins at its centre', SAMPLER_HEADER, 'centred ? 0.5 : rng_.uniform()',
+     'centred ? 0.0 : rng_.uniform()'),
+    ('sampler: regular samples are jittered', SAMPLER_HEADER, CENTRED, 'side == 1'),
+    ('sampler: jittered samples are regular', SAMPLER_HEADER, CENTRED, 'true'),
+    ('sampler: a single jittered sample is random', SAMPLER_HEADER, CENTRED,
+     'pattern_ == SamplePattern::regular'),
+    ('sampler: random samples are jittered', SAMPLER_HEADER,
+     'if (pattern_ == SamplePattern::random) {', 'if (false) {'),
+    ('sampler: jittered samples are random', SAMPLER_HEADER,
+     'if (pattern_ == SamplePattern::random) {',
+     'if (pattern_ != SamplePattern::regular && side > 1) {'),
+    ('sampler: the same cells across as down', SAMPLER_HEADER, 'place(row, side)',
+     'place(column, side)'),
+    ('sampler: samples on the diagonal of their cells', SAMPLER_HEADER,
+     'const double y = place(row, side);',
+     'const double y = (row + (x * side - column)) / side;'),
+    ('sampler: any number of samples accepted', SAMPLER,
+     'return side * side == samples ? side : 0;', 'return side;'),
+    ('sampler: a name stands for the wrong pattern', SAMPLER, 'return SamplePattern::random;',
+     'return SamplePattern::jittered;'),
     ('renderer: samples added up and not averaged', RENDERER,
      'total * (1.0 / settings.samples_per_pixel)', 'total'),
     ('renderer: averaged over one side of the grid', RENDERER,
@@ -108,8 +116,10 @@ MUTATIONS = [
     ('renderer: rows share their random numbers', RENDERER,
      'std::int64_t{y} * settings.width + x', 'std::int64_t{y} * 0 + x'),
     ('renderer: samples share their random numbers', RENDERER,
-     'total += integrator.radiance(scene, ray, rng);',
-     'Rng copy(pixel); total += integrator.radiance(scene, ray, copy);'),
+     'total += integrator.radiance(scene, ray, sampler);',
+     'Sampler copy(settings.pattern, 1); total += integrator.radiance(scene, ray, copy);'),
+    ('renderer: sample pattern ignored', RENDERER, 'sampler(settings.pattern, ',
+     'sampler(SamplePattern::jittered, '),
     ('renderer: seed ignored', RENDERER, 'mix_bits(settings.seed + 1)', 'mix_bits(1)'),
     ('renderer: any number of samples accepted', RENDERER, 'if (side == 0) {', 'if (false) {'),
     ('renderer: rows upside down', RENDERER, '1.0 - sample_y * pixel_height',
@@ -158,10 +168,10 @@ MUTATIONS = [
 
     return ambient_lighting'''),
     ('ambient: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Rng&) const
+     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
     ('phong: background ignored', INTEGRATOR,
@@ -174,14 +184,25 @@ MUTATIONS = [
 
     return direct_lighting'''),
     ('phong: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng& rng) const
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Rng& rng) const
+     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const
 {
     const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
     ('phong: the viewer is on the far side', INTEGRATOR,
      'direct_lighting(scene, *hit, -ray.direction', 'direct_lighting(scene, *hit, ray.direction'),
+    ('phong: number of light samples ignored', INTEGRATOR,
+     '*hit, -ray.direction, light_samples_', '*hit, -ray.direction, 16'),
+    ('phong: light samples option ignored', INTEGRATOR,
+     'std::make_unique<PhongIntegrator>(options.light_samples)',
+     'std::make_unique<PhongIntegrator>()'),
+    ('whitted: number of light samples ignored', INTEGRATOR,
+     'scene_hit, -ray.direction, light_samples_', 'scene_hit, -ray.direction, 16'),
+    ('whitted: light samples option ignored', INTEGRATOR,
+     '(options.max_depth, options.light_samples)', '(options.max_depth)'),
+    ('integrators: any number of light samples accepted', INTEGRATOR,
+     'if (samples_per_side(samples) == 0) {', 'if (false) {'),
     ('whitted: background ignored', INTEGRATOR,
      '''        return scene.background;
     }
@@ -221,11 +242,12 @@ MUTATIONS = [
      'material.transparency > 0.0 && !hit->hit.front_face', '!hit->hit.front_face'),
     ('glass: takes as much colour whatever its thickness', INTEGRATOR,
      'share_through(material.color, hit->hit.t)', 'share_through(material.color, 1.0)'),
-    ('glass: light goes straight through', INTEGRATOR, 'seen_in(*onward)',
+    ('glass: light goes straight through', INTEGRATOR, 'seen_in(*refracted)',
      'seen_in(ray.direction)'),
     ('whitted: one bounce too many', INTEGRATOR, 'bounces_left == 0', 'bounces_left == -1'),
     ('whitted: negative depth accepted', INTEGRATOR, 'if (max_depth < 0) {', 'if (false) {'),
-    ('whitted: depth option ignored', INTEGRATOR, '(options.max_depth)', '(5)'),
+    ('whitted: depth option ignored', INTEGRATOR, '(options.max_depth, options.light_samples)',
+     '(5, options.light_samples)'),
     ('normals: x and y swapped', INTEGRATOR, NORMAL_COLOR,
      '{0.5 * (normal.y + 1.0), 0.5 * (normal.x + 1.0), 0.5 * (normal.z + 1.0)}'),
     ('normals: not remapped to [0, 1]', INTEGRATOR, NORMAL_COLOR,
@@ -273,9 +295,11 @@ MUTATIONS = [
     ('shadow: a blocked lamp hides the rest', SHADING, 'total += light_from(light, lit);',
      'if (light_from(light, lit).r == 0.0) { break; } total += light_from(light, lit);'),
 
-    ('area light: left out', SHADING, 'total += light_from(light, lit, rng);', ';'),
-    ('area light: only the last one counts', SHADING, 'total += light_from(light, lit, rng);',
-     'total = light_from(light, lit, rng);'),
+    ('area light: left out', SHADING, 'total += light_from(light, lit, light_samples, sampler);',
+     ';'),
+    ('area light: only the last one counts', SHADING,
+     'total += light_from(light, lit, light_samples, sampler);',
+     'total = light_from(light, lit, light_samples, sampler);'),
     ('area light: it is a point', SHADING, '{2.0 * u - 1.0, 2.0 * v - 1.0, 0.0}',
      '{0.0, 0.0, 0.0}'),
     ('area light: only one corner of it shines', SHADING, '{2.0 * u - 1.0, 2.0 * v - 1.0, 0.0}',
@@ -285,10 +309,10 @@ MUTATIONS = [
     ('area light: its front is where its z axis goes', SHADING,
      'light.placement.normal_to_world({0.0, 0.0, 1.0})',
      'light.placement.point_to_world({0.0, 0.0, 1.0}) - light.placement.point_to_world({})'),
-    ('area light: every sample shines in full', SHADING, 'light.intensity * (1.0 / light.samples)',
+    ('area light: every sample shines in full', SHADING, 'light.intensity * (1.0 / samples)',
      'light.intensity'),
-    ('area light: colour ignored', SHADING, 'light.intensity * (1.0 / light.samples)',
-     'Color{1.0, 1.0, 1.0} * (1.0 / light.samples)'),
+    ('area light: colour ignored', SHADING, 'light.intensity * (1.0 / samples)',
+     'Color{1.0, 1.0, 1.0} * (1.0 / samples)'),
     ('area light: an object in its place blocks it', SHADING,
      'spawn_ray(place, front, outward).origin', 'place'),
     ('area light: picture ignored', SHADING, 'light.texture ? light.texture',
@@ -715,7 +739,16 @@ MUTATIONS = [
      'value, 1, max_image_side'),
     ('cli: one thread unless told otherwise', CLI, 'options.threads.value_or(processor_threads())',
      'options.threads.value_or(1)'),
-    ('cli: depth not passed to the integrator', CLI, '{.max_depth = options.max_depth}', '{}'),
+    ('cli: depth not passed to the integrator', CLI, '.max_depth = options.max_depth, ', ''),
+    ('cli: light samples not passed to the integrator', CLI,
+     ', .light_samples = options.light_samples', ''),
+    ('cli: sampler not passed to the renderer', CLI, '.pattern = sample_pattern(options.sampler),',
+     ''),
+    ('cli: --light-samples ignored', CLI, 'options.light_samples = parse_samples(option, value);',
+     'parse_samples(option, value);'),
+    ('cli: --sampler ignored', CLI, 'options.sampler = value;', 'static_cast<void>(value);'),
+    ('cli: unknown sampler not rejected while parsing', CLI,
+     'if (!contains(sample_pattern_names(), options.sampler)) {', 'if (false) {'),
     ('cli: unknown scene not rejected while parsing', CLI,
      'if (!is_scene_file(options.scene) && !contains(scene_names(), options.scene)) {',
      'if (false) {'),

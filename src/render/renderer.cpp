@@ -1,7 +1,6 @@
 #include "render/renderer.h"
 
 #include "render/parallel.h"
-#include "sampling/grid.h"
 #include "sampling/rng.h"
 
 #include <algorithm>
@@ -36,16 +35,17 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderSetti
         // Each pixel has its own random numbers, so it does not matter which is
         // rendered first.
         const std::int64_t pixel = std::int64_t{y} * settings.width + x;
-        Rng rng(mix_bits(mix_bits(settings.seed + 1) + static_cast<std::uint64_t>(pixel)));
+        Sampler sampler(settings.pattern, mix_bits(mix_bits(settings.seed + 1) +
+                                                   static_cast<std::uint64_t>(pixel)));
 
         // Image y grows upward while rows grow downward.
         Color total;
-        sample_grid(side, rng, [&](double across, double down) {
+        sampler.sample_square(side, [&](double across, double down) {
             const double sample_x = x + across;
             const double sample_y = y + down;
             const Ray ray = scene.camera.ray_at(-1.0 + sample_x * pixel_width,
                                                 1.0 - sample_y * pixel_height, aspect);
-            total += integrator.radiance(scene, ray, rng);
+            total += integrator.radiance(scene, ray, sampler);
         });
         image.at(x, y) = total * (1.0 / settings.samples_per_pixel);
     };

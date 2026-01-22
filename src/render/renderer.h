@@ -2,6 +2,7 @@
 
 #include "image/image.h"
 #include "render/integrator.h"
+#include "sampling/sampler.h"
 #include "scene/scene.h"
 
 #include <cstdint>
@@ -12,10 +13,10 @@ struct RenderSettings {
     int width = 512;
     int height = 512;
 
-    // A square number. Each pixel is split into that many cells, and a ray goes
-    // through a random point of each. With 1, it goes through the centre.
+    // How many rays go through each pixel, a square number, and where they and all
+    // other samples are.
     int samples_per_pixel = 1;
-
+    SamplePattern pattern = SamplePattern::jittered;
     std::uint64_t seed = 0;  // Another seed gives other random numbers.
 
     int threads = 1;  // How many to render on. The image is the same with any number.

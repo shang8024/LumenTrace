@@ -1,7 +1,6 @@
 #include "render/shading.h"
 
 #include "math/ray.h"
-#include "sampling/grid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,13 +48,13 @@ Color light_from(const PointLight& light, const LitPoint& lit)
 }
 
 // The same for an area light. Each of its samples is a small lamp.
-Color light_from(const AreaLight& light, const LitPoint& lit, Rng& rng)
+Color light_from(const AreaLight& light, const LitPoint& lit, int samples, Sampler& sampler)
 {
     const Vec3 front = normalized(light.placement.normal_to_world({0.0, 0.0, 1.0}));
-    const Color intensity = light.intensity * (1.0 / light.samples);
+    const Color intensity = light.intensity * (1.0 / samples);
 
     Color total;
-    sample_grid(samples_per_side(light.samples), rng, [&](double u, double v) {
+    sampler.sample_square(samples_per_side(samples), [&](double u, double v) {
         const Vec3 place = light.placement.point_to_world({2.0 * u - 1.0, 2.0 * v - 1.0, 0.0});
         const Vec3 outward = lit.point - place;
         if (!(dot(front, outward) > 0.0)) {
@@ -78,7 +77,8 @@ Color ambient_lighting(const Scene& scene, const SceneHit& hit)
     return material.color_at(hit.hit.uv) * material.ambient * scene.ambient_light;
 }
 
-Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, Rng& rng)
+Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, int light_samples,
+                      Sampler& sampler)
 {
     const Material& material = hit.object->material;
     const LitPoint lit{
@@ -98,7 +98,7 @@ Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, R
         total += light_from(light, lit);
     }
     for (const AreaLight& light : scene.area_lights) {
-        total += light_from(light, lit, rng);
+        total += light_from(light, lit, light_samples, sampler);
     }
     return total;
 }

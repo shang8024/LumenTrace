@@ -7,7 +7,7 @@
 #include "math/color.h"
 #include "math/vec3.h"
 #include "render/integrator.h"
-#include "sampling/rng.h"
+#include "sampling/sampler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,11 +43,11 @@ inline bool same_pixels(const lt::Image& a, const lt::Image& b)
     return true;
 }
 
-// What an integrator sees along a ray, by the same random numbers every time.
+// What an integrator sees along a ray, with the same samples every time.
 inline lt::Color seen(const lt::Integrator& integrator, const lt::Scene& scene, const lt::Ray& ray)
 {
-    lt::Rng rng(1);
-    return integrator.radiance(scene, ray, rng);
+    lt::Sampler sampler(lt::SamplePattern::jittered, 1);
+    return integrator.radiance(scene, ray, sampler);
 }
 
 inline bool nearly_equal(lt::Vec3 a, lt::Vec3 b, double tolerance)
