@@ -406,6 +406,26 @@ TEST_CASE("depth of field: a ball is as blurred as geometry predicts")
     }
 }
 
+TEST_CASE("depth of field: more samples make a blurred edge smooth")
+{
+    // White on the left and black on the right. From a point of the lens, the edge
+    // between them looks up to one pixel off to the left or the right. So 2 / (3 pi) of
+    // the rays of a pixel right of the middle hit white. With 1024 rays, the error is
+    // about 0.01.
+    Scene scene;
+    scene.camera =
+        Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 90.0, {.radius = 0.25, .focus_distance = 2.0});
+    scene.add(std::make_unique<Quad>(
+        Transform::from_axes({5, 0, 0}, {0, 10, 0}, {0, 0, 1}, {-5, 0, -1})));
+    const Image image = render(scene, AmbientIntegrator{},
+                               {.width = 2, .height = 16, .samples_per_pixel = 1024});
+    const double share = 2.0 / (3.0 * std::numbers::pi);
+    for (int y = 0; y < 16; ++y) {
+        CHECK_NEAR(image.at(0, y).r, 1.0 - share, 0.03);
+        CHECK_NEAR(image.at(1, y).r, share, 0.03);
+    }
+}
+
 TEST_CASE("render: the seed decides the image")
 {
     const Scene scene = make_scene("lights");

@@ -232,8 +232,26 @@ TEST_CASE("sampler: the samples of two squares do not follow each other")
         CHECK(times < 140);
     }
 
-    // Nor do their places in the cells.
+    // Nor do the others follow the first one. The way from a sample to the one that goes
+    // with it is different each time. In each direction it can be up to one square long,
+    // if it comes back in on the other side when it leaves the square. Of the 1024 ways,
+    // 128 end in each eighth of that, give or take 11.
     const PointPairs points = sample_pairs(SamplePattern::jittered, 32);
+    std::vector<int> right(8, 0);
+    std::vector<int> down(8, 0);
+    for (std::size_t i = 0; i < points.first.size(); ++i) {
+        const Vec3 way = points.second[i] - points.first[i];
+        ++right.at(static_cast<std::size_t>((way.x - std::floor(way.x)) * 8.0));
+        ++down.at(static_cast<std::size_t>((way.y - std::floor(way.y)) * 8.0));
+    }
+    for (const std::vector<int>& counts : {right, down}) {
+        for (const int samples : counts) {
+            CHECK(samples > 80);
+            CHECK(samples < 176);
+        }
+    }
+
+    // Nor do their places in the cells.
     double products = 0.0;
     for (std::size_t i = 0; i < points.first.size(); ++i) {
         const double x = points.first[i].x * 32.0;

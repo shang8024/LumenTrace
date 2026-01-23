@@ -2,9 +2,12 @@
 
 #include "sampling/rng.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace lt {
 
@@ -51,16 +54,20 @@ public:
     template <typename Visit>
     void sample_squares(int side, Visit visit)
     {
-        // The cell of the second square that goes with the first cell of the first.
-        // The others follow in order.
-        const int cells = side * side;
-        const bool by_chance = pattern_ == SamplePattern::jittered;
-        int cell = by_chance ? static_cast<int>(rng_.uniform() * cells) : 0;
+        // The cells of the second square, in the order of the cells of the first that
+        // they go with.
+        std::vector<int> cells(static_cast<std::size_t>(side * side));
+        std::iota(cells.begin(), cells.end(), 0);
+        if (pattern_ == SamplePattern::jittered) {
+            shuffle(cells);
+        }
+
+        auto cell = cells.begin();
         sample_square(side, [&](double x, double y) {
-            const double u = place(cell % side, side);
-            const double v = place(cell / side, side);
+            const double u = place(*cell % side, side);
+            const double v = place(*cell / side, side);
+            ++cell;
             visit(x, y, u, v);
-            cell = (cell + 1) % cells;
         });
     }
 
@@ -74,6 +81,9 @@ private:
         const bool centred = pattern_ == SamplePattern::regular || side == 1;
         return (cell + (centred ? 0.5 : rng_.uniform())) / side;
     }
+
+    // Put numbers in a random order, any order as likely as another.
+    void shuffle(std::vector<int>& numbers);
 
     SamplePattern pattern_;
     Rng rng_;
