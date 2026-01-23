@@ -917,7 +917,9 @@ def main():
     test_command = [args.ctest, '--test-dir', str(build), '-C', args.config]
 
     steps = [
-        [args.cmake, '-S', str(tree), '-B', str(build)] + args.configure_args,
+        # Link-time optimisation would make each build take longer.
+        [args.cmake, '-S', str(tree), '-B', str(build), '-DLUMENTRACE_LTO=OFF']
+        + args.configure_args,
         build_command,
         test_command,
     ]

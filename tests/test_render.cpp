@@ -494,7 +494,8 @@ TEST_CASE("render: the number of samples must be a square")
     CHECK(samples_per_side(65536) == 256);
     for (const int samples : {0, -1, -4, 2, 3, 5, 8, 15, 17, 65535}) {
         CHECK(samples_per_side(samples) == 0);
-        CHECK_THROWS_AS(render(Scene{}, AmbientIntegrator{}, {.samples_per_pixel = samples}),
+        CHECK_THROWS_AS(render(Scene{}, AmbientIntegrator{},
+                               {.width = 1, .height = 1, .samples_per_pixel = samples}),
                         std::invalid_argument);
     }
 }

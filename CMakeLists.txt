@@ -3,15 +3,31 @@ cmake_minimum_required(VERSION 3.24)
 project(LumenTrace VERSION 0.1.0 LANGUAGES C CXX)
 
 option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
+option(LUMENTRACE_LTO "Use link-time optimisation in release builds" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 include(cmake/dependencies.cmake)
 find_package(Threads REQUIRED)
 
-# Give one of the project's own targets its language level and warnings.
+# Not every compiler has link-time optimisation.
+set(lumentrace_lto OFF)
+if(LUMENTRACE_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT lumentrace_lto LANGUAGES CXX)
+endif()
+
+# Give one of the project's own targets its language level, optimisation and
+# warnings.
 function(lumentrace_set_defaults target)
     target_compile_features(${target} PUBLIC cxx_std_20)
-    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    set_target_properties(${target} PROPERTIES
+        CXX_EXTENSIONS OFF
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE ${lumentrace_lto}
+    )
+    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # With several parts, MinGW warns that it works on one at a time.
+        target_link_options(${target} PRIVATE -flto-partition=one)
+    endif()
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive-)
         if(LUMENTRACE_WARNINGS_AS_ERRORS)

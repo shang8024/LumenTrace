@@ -34,7 +34,9 @@ expected files: [libpng](http://www.libpng.org/pub/png/libpng.html) and
 [JSON for Modern C++](https://github.com/nlohmann/json) for scene files.
 
 Add `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` to the first command to stop
-the build on any compiler warning.
+the build on any compiler warning. Add `-DLUMENTRACE_LTO=OFF` to build
+sooner after a change. The program is then slower, because release builds
+no longer use link-time optimisation.
 
 ## Render
 
@@ -119,12 +121,12 @@ Intel Core i9-13900H, built with Visual Studio 2022:
 
 | Threads | Time | Speed-up |
 | ---: | ---: | ---: |
-| 1 | 18.0 s | 1.0 |
-| 2 | 9.1 s | 2.0 |
-| 4 | 4.5 s | 4.0 |
-| 6 | 3.0 s | 5.9 |
-| 14 | 2.0 s | 9.1 |
-| 20 | 1.7 s | 10.5 |
+| 1 | 14.5 s | 1.0 |
+| 2 | 7.2 s | 2.0 |
+| 4 | 3.6 s | 4.0 |
+| 6 | 2.4 s | 6.0 |
+| 14 | 1.7 s | 8.7 |
+| 20 | 1.5 s | 9.6 |
 
 The processor has 6 fast cores and 8 slower ones, and each fast core runs two
 threads. So the speed-up follows the number of threads up to 6, and grows more
