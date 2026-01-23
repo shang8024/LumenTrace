@@ -1,5 +1,6 @@
 #include "support.h"
 
+#include "sampling/disc.h"
 #include "sampling/rng.h"
 #include "sampling/sampler.h"
 
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -23,6 +25,29 @@ std::vector<Vec3> sample_points(SamplePattern pattern, int side, std::uint64_t s
     Sampler sampler(pattern, seed);
     sampler.sample_square(side, [&](double x, double y) { points.push_back({x, y, 0.0}); });
     return points;
+}
+
+// Where the samples of two squares are.
+struct PointPairs {
+    std::vector<Vec3> first;
+    std::vector<Vec3> second;
+};
+
+PointPairs sample_pairs(SamplePattern pattern, int side, std::uint64_t seed = 1)
+{
+    PointPairs points;
+    Sampler sampler(pattern, seed);
+    sampler.sample_squares(side, [&](double x, double y, double u, double v) {
+        points.first.push_back({x, y, 0.0});
+        points.second.push_back({u, v, 0.0});
+    });
+    return points;
+}
+
+Vec3 on_disc(double x, double y)
+{
+    const DiscPoint point = square_to_disc(x, y);
+    return {point.x, point.y, 0.0};
 }
 
 // How many cells of a grid have no point in them.
@@ -164,6 +189,60 @@ TEST_CASE("sampler: a single sample is in the centre unless it is random")
     }
 }
 
+TEST_CASE("sampler: the samples of two squares are as those of one")
+{
+    for (const SamplePattern pattern : {SamplePattern::regular, SamplePattern::jittered}) {
+        const PointPairs points = sample_pairs(pattern, 32);
+        CHECK(points.first.size() == 1024);
+        CHECK(empty_cells(points.first, 32) == 0);
+        CHECK(empty_cells(points.second, 32) == 0);
+
+        const PointPairs single = sample_pairs(pattern, 1);
+        REQUIRE(single.first.size() == 1);
+        CHECK(nearly_equal(single.first[0], {0.5, 0.5, 0}, 0.0));
+        CHECK(nearly_equal(single.second[0], {0.5, 0.5, 0}, 0.0));
+    }
+
+    // If nothing is left to chance, the same places go together.
+    const PointPairs regular = sample_pairs(SamplePattern::regular, 4);
+    for (std::size_t i = 0; i < regular.first.size(); ++i) {
+        CHECK(nearly_equal(regular.first[i], regular.second.at(i), 0.0));
+    }
+
+    const PointPairs points = sample_pairs(SamplePattern::random, 32);
+    for (const std::vector<Vec3>& square : {points.first, points.second}) {
+        const int empty = empty_cells(square, 32);
+        CHECK(empty > 337);
+        CHECK(empty < 417);
+    }
+}
+
+TEST_CASE("sampler: the samples of two squares do not follow each other")
+{
+    // In which of 4 cells of the second square is the sample that goes with the top
+    // left cell of the first? In each a quarter of the time: 100 times of 400, give
+    // or take 9.
+    std::vector<int> count(4, 0);
+    for (std::uint64_t seed = 0; seed < 400; ++seed) {
+        const Vec3 point = sample_pairs(SamplePattern::jittered, 2, seed).second.at(0);
+        ++count[(point.x < 0.5 ? 0u : 1u) + (point.y < 0.5 ? 0u : 2u)];
+    }
+    for (const int times : count) {
+        CHECK(times > 60);
+        CHECK(times < 140);
+    }
+
+    // Nor do their places in the cells.
+    const PointPairs points = sample_pairs(SamplePattern::jittered, 32);
+    double products = 0.0;
+    for (std::size_t i = 0; i < points.first.size(); ++i) {
+        const double x = points.first[i].x * 32.0;
+        const double u = points.second[i].x * 32.0;
+        products += (x - std::floor(x) - 0.5) * (u - std::floor(u) - 0.5);
+    }
+    CHECK_NEAR(products / 1024.0, 0.0, 0.008);
+}
+
 TEST_CASE("sampler: each pattern has a name")
 {
     CHECK(sample_pattern("regular") == SamplePattern::regular);
@@ -173,5 +252,42 @@ TEST_CASE("sampler: each pattern has a name")
     CHECK(sample_pattern_names().size() == 3);
     for (const std::string_view name : sample_pattern_names()) {
         static_cast<void>(sample_pattern(name));
+    }
+}
+
+TEST_CASE("disc: squares around the centre become circles")
+{
+    const double diagonal = std::sqrt(0.5);
+    CHECK(nearly_equal(on_disc(0.5, 0.5), {0, 0, 0}, 0.0));
+    CHECK(nearly_equal(on_disc(1.0, 0.5), {1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(1.0, 1.0), {diagonal, diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(0.5, 1.0), {0, 1, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(0.0, 1.0), {-diagonal, diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(0.0, 0.5), {-1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(0.0, 0.0), {-diagonal, -diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(0.5, 0.0), {0, -1, 0}, 1e-15));
+    CHECK(nearly_equal(on_disc(1.0, 0.0), {diagonal, -diagonal, 0}, 1e-15));
+
+    for (const double half_side : {0.1, 0.3, 0.5}) {
+        for (const double along : {-0.9, -0.2, 0.7}) {
+            const double a = 0.5 + half_side * along;
+            CHECK_NEAR(length(on_disc(0.5 + half_side, a)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disc(0.5 - half_side, a)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disc(a, 0.5 + half_side)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disc(a, 0.5 - half_side)), 2.0 * half_side, 1e-15);
+        }
+    }
+}
+
+TEST_CASE("disc: what has the same size in the square has the same size on the disc")
+{
+    // The square has an area of 1 and the disc one of pi, so everything grows by pi.
+    const double step = 1e-6;
+    for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
+        for (const double y : {0.09, 0.33, 0.5, 0.82}) {
+            const Vec3 across = on_disc(x + step, y) - on_disc(x - step, y);
+            const Vec3 up = on_disc(x, y + step) - on_disc(x, y - step);
+            CHECK_NEAR(cross(across, up).z / (4.0 * step * step), std::numbers::pi, 1e-6);
+        }
     }
 }

@@ -45,6 +45,25 @@ public:
         }
     }
 
+    // The same for two squares at once, such as a pixel and a lens: call
+    // visit(x, y, u, v) with a place in each. The places in each square are as
+    // above. Unless they are regular, it is left to chance which go together.
+    template <typename Visit>
+    void sample_squares(int side, Visit visit)
+    {
+        // The cell of the second square that goes with the first cell of the first.
+        // The others follow in order.
+        const int cells = side * side;
+        const bool by_chance = pattern_ == SamplePattern::jittered;
+        int cell = by_chance ? static_cast<int>(rng_.uniform() * cells) : 0;
+        sample_square(side, [&](double x, double y) {
+            const double u = place(cell % side, side);
+            const double v = place(cell / side, side);
+            visit(x, y, u, v);
+            cell = (cell + 1) % cells;
+        });
+    }
+
 private:
     // One coordinate of a sample, which is in a given cell if there are cells.
     double place(int cell, int side)

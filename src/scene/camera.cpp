@@ -11,8 +11,8 @@ Camera::Camera()
 {
 }
 
-Camera::Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees)
-    : position_(position)
+Camera::Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees, Lens lens)
+    : position_(position), focus_distance_(lens.focus_distance), has_lens_(lens.radius > 0.0)
 {
     if (!(vertical_fov_degrees > 0.0 && vertical_fov_degrees < 180.0)) {
         throw std::invalid_argument("Camera field of view must be between 0 and 180 degrees");
@@ -27,19 +27,31 @@ Camera::Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees
             "Camera position, forward and up must be finite, and forward and up must not be "
             "parallel");
     }
+    if (!(lens.radius >= 0.0 && std::isfinite(lens.radius))) {
+        throw std::invalid_argument("Camera lens radius must be finite and not negative");
+    }
+    if (!(lens.focus_distance > 0.0 && std::isfinite(lens.focus_distance))) {
+        throw std::invalid_argument("Camera focus distance must be finite and greater than 0");
+    }
 
     // Set up an image plane one unit in front of the camera.
     forward_ = normalized(forward);
     const Vec3 right = normalized(cross(forward_, up));
     const double half_fov = vertical_fov_degrees * std::numbers::pi / 360.0;
     const double half_height = std::tan(half_fov);
+    const Vec3 upward = cross(right, forward_);
     image_right_ = right * half_height;
-    image_up_ = cross(right, forward_) * half_height;
+    image_up_ = upward * half_height;
+    lens_right_ = right * lens.radius;
+    lens_up_ = upward * lens.radius;
 }
 
-Ray Camera::ray_at(double x, double y, double aspect) const
+Ray Camera::ray_at(double x, double y, double aspect, DiscPoint lens_point) const
 {
-    return {position_, normalized(forward_ + image_right_ * (x * aspect) + image_up_ * y)};
+    // Rays from all over the lens meet in the plane that is sharp.
+    const Vec3 from_centre = forward_ + image_right_ * (x * aspect) + image_up_ * y;
+    const Vec3 offset = lens_right_ * lens_point.x + lens_up_ * lens_point.y;
+    return {position_ + offset, normalized(from_centre - offset * (1.0 / focus_distance_))};
 }
 
 }  // namespace lt

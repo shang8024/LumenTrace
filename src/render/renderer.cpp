@@ -1,6 +1,7 @@
 #include "render/renderer.h"
 
 #include "render/parallel.h"
+#include "sampling/disc.h"
 #include "sampling/rng.h"
 
 #include <algorithm>
@@ -40,13 +41,22 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderSetti
 
         // Image y grows upward while rows grow downward.
         Color total;
-        sampler.sample_square(side, [&](double across, double down) {
+        const auto add_sample = [&](double across, double down, DiscPoint lens_point) {
             const double sample_x = x + across;
             const double sample_y = y + down;
-            const Ray ray = scene.camera.ray_at(-1.0 + sample_x * pixel_width,
-                                                1.0 - sample_y * pixel_height, aspect);
+            const Ray ray =
+                scene.camera.ray_at(-1.0 + sample_x * pixel_width, 1.0 - sample_y * pixel_height,
+                                    aspect, lens_point);
             total += integrator.radiance(scene, ray, sampler);
-        });
+        };
+        if (scene.camera.has_lens()) {
+            sampler.sample_squares(side, [&](double across, double down, double u, double v) {
+                add_sample(across, down, square_to_disc(u, v));
+            });
+        } else {
+            sampler.sample_square(
+                side, [&](double across, double down) { add_sample(across, down, {}); });
+        }
         image.at(x, y) = total * (1.0 / settings.samples_per_pixel);
     };
 

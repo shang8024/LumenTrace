@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -69,6 +70,25 @@ public:
 
     mutable std::vector<double> numbers;
 };
+
+// Keeps the points that the rays of a render start at.
+class OriginKeeper final : public Integrator {
+public:
+    Color radiance(const Scene&, const Ray& ray, Sampler&) const override
+    {
+        origins.push_back(ray.origin);
+        return {};
+    }
+
+    mutable std::vector<Vec3> origins;
+};
+
+// Sees 0.8 units from top to bottom at a distance of 4, where things are sharp.
+Camera camera_focused_at_4(double lens_radius)
+{
+    const double fov = 2.0 * std::atan(0.1) * 180.0 / std::numbers::pi;
+    return {{0, 0, 0}, {0, 0, -1}, {0, 1, 0}, fov, {.radius = lens_radius, .focus_distance = 4.0}};
+}
 
 // White to the right of a straight edge that crosses the image plane at
 // x = 0.3 and leans to the right, and black to its left.
@@ -290,6 +310,100 @@ TEST_CASE("render: the samples are where they are asked to be")
     static_cast<void>(
         render(Scene{}, keeper, {.width = 1, .height = 1, .pattern = SamplePattern::regular}));
     CHECK((keeper.numbers == std::vector<double>{0.25, 0.75, 0.25, 0.75}));
+}
+
+TEST_CASE("depth of field: the rays of a pixel come from all over the lens")
+{
+    Scene scene;
+    scene.camera = Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 90.0, {.radius = 2.0});
+    const OriginKeeper keeper;
+    static_cast<void>(
+        render(scene, keeper, {.width = 8, .height = 8, .samples_per_pixel = 16}));
+    REQUIRE(keeper.origins.size() == 64 * 16);
+    const auto quarter = [](Vec3 origin) {
+        return (origin.x < 0.0 ? 0u : 1u) + (origin.y < 0.0 ? 0u : 2u);
+    };
+    double farthest = 0.0;
+    std::vector<int> first_rays(4, 0);
+    for (std::size_t pixel = 0; pixel < 64; ++pixel) {
+        // A quarter of them from each quarter of it.
+        std::vector<int> rays(4, 0);
+        for (std::size_t i = 0; i < 16; ++i) {
+            const Vec3 origin = keeper.origins[pixel * 16 + i];
+            ++rays[quarter(origin)];
+            farthest = std::max(farthest, length(origin));
+        }
+        CHECK(rays == std::vector<int>(4, 4));
+        ++first_rays[quarter(keeper.origins[pixel * 16])];
+    }
+    CHECK(farthest <= 2.0);
+    CHECK(farthest > 1.98);
+
+    // The first ray of each pixel goes through the pixel's upper left corner. It can
+    // come from any quarter of the lens.
+    for (const int rays : first_rays) {
+        CHECK(rays >= 5);
+    }
+
+    // A single one comes from its centre.
+    const OriginKeeper single;
+    static_cast<void>(render(scene, single, {.width = 1, .height = 1}));
+    REQUIRE(single.origins.size() == 1);
+    CHECK(test::nearly_equal(single.origins[0], {0, 0, 0}, 0.0));
+}
+
+TEST_CASE("depth of field: things at the right distance are sharp")
+{
+    // The leaning edge is at a distance of 1.
+    const auto rendered = [](Lens lens) {
+        Scene scene = leaning_edge();
+        scene.camera = Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 90.0, lens);
+        return render(scene, AmbientIntegrator{},
+                      {.width = 32,
+                       .height = 32,
+                       .samples_per_pixel = 16,
+                       .pattern = SamplePattern::regular});
+    };
+    const Image sharp = rendered({});
+    CHECK(same_pixels(rendered({.radius = 0.5, .focus_distance = 1.0}), sharp));
+    CHECK(!same_pixels(rendered({.radius = 0.5, .focus_distance = 1.5}), sharp));
+}
+
+TEST_CASE("depth of field: a ball is as blurred as geometry predicts")
+{
+    // At the distance where things are sharp, 80 pixels are one unit. Seen from a
+    // point of the lens, the middle of the ball is in front of or behind another
+    // point there. These points fill a disc, and the ball covers a smaller one
+    // around each of them. So the mean of the squared distances of the light from
+    // the middle is half the sum of the squares of the two radii.
+    struct Example {
+        double distance;
+        double ball_radius;
+    };
+    for (const auto [distance, ball_radius] : {Example{8.0, 0.1}, Example{2.0, 0.05}}) {
+        Scene scene;
+        scene.camera = camera_focused_at_4(0.2);
+        scene.add(std::make_unique<Sphere>(Vec3{0, 0, -distance}, ball_radius));
+        const Image image = render(scene, AmbientIntegrator{},
+                                   {.width = 64, .height = 64, .samples_per_pixel = 100});
+
+        double light = 0.0;
+        double squares = 0.0;
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const double across = x + 0.5 - 32.0;
+                const double down = y + 0.5 - 32.0;
+                light += image.at(x, y).r;
+                squares += image.at(x, y).r * (across * across + down * down);
+            }
+        }
+        const double blur = 80.0 * 0.2 * std::abs(distance - 4.0) / distance;
+        const double ball = 80.0 * ball_radius * 4.0 / distance;
+        CHECK_NEAR(squares / light, 0.5 * (blur * blur + ball * ball), 0.02 * blur * blur);
+
+        // The blur spreads the light of the ball and loses none.
+        CHECK_NEAR(light, std::numbers::pi * ball * ball, 0.03 * light);
+    }
 }
 
 TEST_CASE("render: the seed decides the image")

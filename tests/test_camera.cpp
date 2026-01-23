@@ -79,6 +79,79 @@ TEST_CASE("camera: forward and up need not be unit length or perpendicular")
     }
 }
 
+TEST_CASE("camera: rays start all over the lens and meet where things are sharp")
+{
+    const Camera camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 90.0,
+                        {.radius = 0.5, .focus_distance = 2.0});
+    CHECK(camera.has_lens());
+
+    // The middle of the image is sharp at (0, 0, -2).
+    const Ray centre = camera.ray_at(0.0, 0.0);
+    CHECK(nearly_equal(centre.origin, {0, 0, 0}, 0.0));
+    CHECK(nearly_equal(centre.direction, {0, 0, -1}, 1e-15));
+    const Ray right = camera.ray_at(0.0, 0.0, 1.0, {1.0, 0.0});
+    CHECK(nearly_equal(right.origin, {0.5, 0, 0}, 1e-15));
+    CHECK(nearly_equal(right.direction, normalized({-0.5, 0, -2}), 1e-15));
+    const Ray top = camera.ray_at(0.0, 0.0, 1.0, {0.0, 1.0});
+    CHECK(nearly_equal(top.origin, {0, 0.5, 0}, 1e-15));
+    CHECK(nearly_equal(top.direction, normalized({0, -0.5, -2}), 1e-15));
+
+    // The right edge is sharp at (2, 0, -2), and at (3, 0, -2) in a wider image.
+    CHECK(nearly_equal(camera.ray_at(1.0, 0.0, 1.0, {0.0, 1.0}).direction,
+                       normalized({2, -0.5, -2}), 1e-15));
+    CHECK(nearly_equal(camera.ray_at(1.0, 0.0, 1.5, {0.0, 1.0}).direction,
+                       normalized({3, -0.5, -2}), 1e-15));
+}
+
+TEST_CASE("camera: the lens and the sharp plane face the way the camera does")
+{
+    const Vec3 position{1, 2, 3};
+    const Vec3 forward = normalized({0.3, -0.2, -1});
+    const Camera pinhole(position, forward, {0, 1, 0}, 50.0);
+    const Camera camera(position, forward, {0, 1, 0}, 50.0,
+                        {.radius = 0.25, .focus_distance = 5.0});
+    for (const double x : {-1.0, 0.0, 0.7}) {
+        for (const double y : {-0.4, 1.0}) {
+            const Ray centre = pinhole.ray_at(x, y, 1.5);
+            const Vec3 sharp = centre.at(5.0 / dot(centre.direction, forward));
+            for (const DiscPoint place : {DiscPoint{0.6, 0.8}, {-1.0, 0.0}, {0.1, -0.3}, {}}) {
+                const Ray ray = camera.ray_at(x, y, 1.5, place);
+                const Vec3 offset = ray.origin - position;
+                CHECK_NEAR(dot(offset, forward), 0.0, 1e-14);
+                CHECK_NEAR(length(offset), 0.25 * std::hypot(place.x, place.y), 1e-14);
+                CHECK_NEAR(length(ray.direction), 1.0, 1e-15);
+                CHECK(nearly_equal(ray.at(5.0 / dot(ray.direction, forward)), sharp, 1e-13));
+            }
+        }
+    }
+}
+
+TEST_CASE("camera: without a lens all rays start at one point")
+{
+    const Camera camera({1, 2, 3}, {0, 0, -1}, {0, 1, 0}, 60.0, {.focus_distance = 4.0});
+    const Camera plain({1, 2, 3}, {0, 0, -1}, {0, 1, 0}, 60.0);
+    CHECK(!camera.has_lens());
+    CHECK(!plain.has_lens());
+    const Ray ray = camera.ray_at(0.3, -0.7, 1.5, {1.0, 0.0});
+    CHECK(nearly_equal(ray.origin, {1, 2, 3}, 0.0));
+    CHECK(nearly_equal(ray.direction, plain.ray_at(0.3, -0.7, 1.5).direction, 0.0));
+}
+
+TEST_CASE("camera: a lens that cannot be is rejected")
+{
+    const auto with_lens = [](Lens lens) {
+        return Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 60.0, lens);
+    };
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const double radius : {-0.1, test::infinity, nan}) {
+        CHECK_THROWS_AS(with_lens({.radius = radius}), std::invalid_argument);
+    }
+    for (const double distance : {0.0, -1.0, test::infinity, nan}) {
+        CHECK_THROWS_AS(with_lens({.radius = 0.1, .focus_distance = distance}),
+                        std::invalid_argument);
+    }
+}
+
 TEST_CASE("camera: settings that give no picture are rejected")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
