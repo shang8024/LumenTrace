@@ -77,7 +77,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     CHECK(options.output == std::filesystem::path{"out.ppm"});
     CHECK(options.width == 512);
     CHECK(options.height == 512);
-    CHECK(options.samples == 1);
+    CHECK(options.pixel_samples == 1);
     CHECK(options.light_samples == 16);
     CHECK(options.sampler == "jittered");
     CHECK(options.seed == 0);
@@ -172,7 +172,7 @@ TEST_CASE("cli: the mirror depth must be a whole number from 0 to 64")
 
 TEST_CASE("cli: the number of samples must be a square")
 {
-    for (const std::string option : {"--samples", "--light-samples"}) {
+    for (const std::string option : {"--pixel-samples", "--light-samples"}) {
         const auto samples_error = [&](std::string_view samples) {
             return usage_error({"--scene", "sphere", "--output", "a.png", option, samples});
         };
@@ -184,9 +184,9 @@ TEST_CASE("cli: the number of samples must be a square")
         }
     }
 
-    const Options options = parse({"--scene", "sphere", "--output", "a.png", "--samples", "65536",
-                                   "--light-samples", "64"});
-    CHECK(options.samples == 65536);
+    const Options options = parse({"--scene", "sphere", "--output", "a.png", "--pixel-samples",
+                                   "65536", "--light-samples", "64"});
+    CHECK(options.pixel_samples == 65536);
     CHECK(options.light_samples == 64);
 }
 
@@ -195,11 +195,11 @@ TEST_CASE("cli: the sampler is one of three")
     const auto sampler = [](std::string_view name) {
         return parse({"--scene", "sphere", "--output", "a.png", "--sampler", name}).sampler;
     };
-    CHECK(sampler("regular") == "regular");
+    CHECK(sampler("grid") == "grid");
     CHECK(sampler("jittered") == "jittered");
     CHECK(sampler("random") == "random");
     CHECK(usage_error({"--scene", "sphere", "--output", "a.png", "--sampler", "best"}) ==
-          "unknown sampler 'best'; choose one of: regular, jittered, random");
+          "unknown sampler 'best'; choose one of: grid, jittered, random");
 }
 
 TEST_CASE("cli: the seed must be a whole number that is not negative")
@@ -342,8 +342,9 @@ TEST_CASE("cli: the samples and the seed reach the renderer")
     const auto rendered = [](std::string_view samples, std::string_view seed) {
         const std::filesystem::path path = test::output_path("cli-samples.ppm");
         std::filesystem::remove(path);
-        const RunResult result = run_cli({"--scene", "lights", "--size", "16", "--samples", samples,
-                                          "--seed", seed, "--output", path.string()});
+        const RunResult result =
+            run_cli({"--scene", "lights", "--size", "16", "--pixel-samples", samples, "--seed",
+                     seed, "--output", path.string()});
         CHECK(result.status == 0);
         return test::read_file(path);
     };
@@ -363,9 +364,9 @@ TEST_CASE("cli: the sampler and the light samples reach the renderer")
     const auto rendered = [&](std::string_view sampler, std::string_view light_samples) {
         const std::filesystem::path path = test::output_path("cli-sampler.ppm");
         std::filesystem::remove(path);
-        const RunResult result = run_cli({"--scene", scene, "--size", "32", "--samples", "4",
-                                          "--sampler", sampler, "--light-samples", light_samples,
-                                          "--output", path.string()});
+        const RunResult result =
+            run_cli({"--scene", scene, "--size", "32", "--pixel-samples", "4", "--light-samples",
+                     light_samples, "--sampler", sampler, "--output", path.string()});
         CHECK(result.status == 0);
         return test::read_file(path);
     };
@@ -375,12 +376,12 @@ TEST_CASE("cli: the sampler and the light samples reach the renderer")
                                {.width = 32,
                                 .height = 32,
                                 .samples_per_pixel = 4,
-                                .pattern = SamplePattern::regular});
+                                .pattern = SamplePattern::grid});
     const std::filesystem::path expected = test::output_path("cli-sampler-expected.ppm");
     write_ppm(expected, image);
-    CHECK(rendered("regular", "9") == test::read_file(expected));
+    CHECK(rendered("grid", "9") == test::read_file(expected));
     CHECK(rendered("jittered", "9") != test::read_file(expected));
-    CHECK(rendered("regular", "4") != test::read_file(expected));
+    CHECK(rendered("grid", "4") != test::read_file(expected));
 }
 
 TEST_CASE("cli: the program says how many threads it rendered on")

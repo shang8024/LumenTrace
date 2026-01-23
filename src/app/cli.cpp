@@ -113,7 +113,7 @@ std::string usage()
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
-           "  --samples N         Anti-aliasing: rays through each pixel, a square number\n"
+           "  --pixel-samples N   Anti-aliasing: rays through each pixel, a square number\n"
            "                      (default 1)\n"
            "  --light-samples N   Soft shadows: rays to each area light, a square number\n"
            "                      (default 16)\n"
@@ -139,7 +139,7 @@ Options parse_options(std::span<const std::string_view> arguments)
 
         const bool known = option == "--scene" || option == "--output" || option == "--width" ||
                            option == "--height" || option == "--size" ||
-                           option == "--samples" || option == "--light-samples" ||
+                           option == "--pixel-samples" || option == "--light-samples" ||
                            option == "--sampler" || option == "--seed" ||
                            option == "--integrator" || option == "--max-depth" ||
                            option == "--threads";
@@ -161,8 +161,8 @@ Options parse_options(std::span<const std::string_view> arguments)
             options.integrator = value;
         } else if (option == "--max-depth") {
             options.max_depth = parse_integer(option, value, 0, max_ray_depth);
-        } else if (option == "--samples") {
-            options.samples = parse_samples(option, value);
+        } else if (option == "--pixel-samples") {
+            options.pixel_samples = parse_samples(option, value);
         } else if (option == "--light-samples") {
             options.light_samples = parse_samples(option, value);
         } else if (option == "--sampler") {
@@ -232,7 +232,7 @@ int run(std::span<const std::string_view> arguments, std::ostream& out, std::ost
 
         const RenderSettings settings{.width = options.width,
                                       .height = options.height,
-                                      .samples_per_pixel = options.samples,
+                                      .samples_per_pixel = options.pixel_samples,
                                       .pattern = sample_pattern(options.sampler),
                                       .seed = static_cast<std::uint64_t>(options.seed),
                                       .threads = options.threads.value_or(processor_threads())};

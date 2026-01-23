@@ -39,7 +39,7 @@ the build on any compiler warning.
 ## Render
 
 ```sh
-lumentrace --scene scenes/textures.json --width 960 --height 640 --samples 16 --output textures.png
+lumentrace --scene scenes/textures.json --width 960 --height 640 --pixel-samples 16 --output textures.png
 lumentrace --scene mirror --output mirror.png
 lumentrace --scene sphere --size 256 --output sphere.png
 lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
@@ -51,9 +51,9 @@ lumentrace --scene primitives --integrator normals --width 640 --height 360 --ou
 | `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. The default is 1, which is no anti-aliasing |
+| `--pixel-samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. The default is 1, which is no anti-aliasing |
 | `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16 |
-| `--sampler NAME` | Where these rays go: `regular` is the centre of each cell of a grid, `jittered` (default) a random place in each cell, and `random` any places at all |
+| `--sampler NAME` | Where these rays go: `grid` spaces them evenly, `jittered` (default) puts one at a random place in each cell of a grid, and `random` puts them anywhere |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. The default is 5 |
@@ -87,7 +87,7 @@ meets it. Coloured glass takes more out of the light the thicker it is.
 ![A clear glass ball, a teal glass ball and an amber glass cylinder](docs/images/glass.png)
 
 ```sh
-lumentrace --scene scenes/glass.json --width 720 --height 480 --samples 16 --max-depth 8 --output glass.png
+lumentrace --scene scenes/glass.json --width 720 --height 480 --pixel-samples 16 --max-depth 8 --output glass.png
 ```
 
 A square lamp on the left, which the mirror ball shows, casts soft shadows.
@@ -96,20 +96,19 @@ A shadow is sharp where the object stands and grows softer with distance.
 ![Shadows of a pole, a cylinder and two balls in a bright room](docs/images/soft-shadows.png)
 
 ```sh
-lumentrace --scene scenes/soft-shadows.json --width 720 --height 480 --samples 16 --output soft-shadows.png
+lumentrace --scene scenes/soft-shadows.json --width 720 --height 480 --pixel-samples 16 --output soft-shadows.png
 ```
 
 Where the samples of the lamp go makes a difference. At the same 16 for each
-point, a regular grid draws the shadow's edge in steps. Random places turn the
-steps into noise, and one random place in each cell of the grid keeps the noise
-low.
+point, a grid draws the shadow's edge in steps. Random places turn the steps into
+noise, and one random place in each cell of the grid keeps the noise low.
 
-| `--sampler regular` | `--sampler jittered` | `--sampler random` |
+| `--sampler grid` | `--sampler jittered` | `--sampler random` |
 | --- | --- | --- |
-| ![Shadows with steps](docs/images/sampler-regular.png) | ![Shadows with a little noise](docs/images/sampler-jittered.png) | ![Shadows with more noise](docs/images/sampler-random.png) |
+| ![Shadows with steps](docs/images/sampler-grid.png) | ![Shadows with a little noise](docs/images/sampler-jittered.png) | ![Shadows with more noise](docs/images/sampler-random.png) |
 
 ```sh
-lumentrace --scene scenes/soft-shadows.json --width 360 --height 240 --sampler regular --output sampler-regular.png
+lumentrace --scene scenes/soft-shadows.json --width 360 --height 240 --sampler grid --output sampler-grid.png
 ```
 
 ## Speed

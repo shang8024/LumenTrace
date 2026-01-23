@@ -10,7 +10,7 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 3> names{"regular", "jittered", "random"};
+constexpr std::array<std::string_view, 3> names{"grid", "jittered", "random"};
 
 }  // namespace
 
@@ -21,8 +21,8 @@ std::span<const std::string_view> sample_pattern_names()
 
 SamplePattern sample_pattern(std::string_view name)
 {
-    if (name == "regular") {
-        return SamplePattern::regular;
+    if (name == "grid") {
+        return SamplePattern::grid;
     }
     if (name == "jittered") {
         return SamplePattern::jittered;

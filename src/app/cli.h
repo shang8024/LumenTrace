@@ -18,7 +18,7 @@ struct Options {
     std::filesystem::path output;
     int width = 512;
     int height = 512;
-    int samples = 1;
+    int pixel_samples = 1;
     int light_samples = 16;
     std::string sampler = "jittered";
     int seed = 0;

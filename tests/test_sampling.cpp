@@ -127,15 +127,15 @@ TEST_CASE("mix_bits: the result is that of SplitMix64")
     CHECK(mix_bits(0x3c6ef372fe94f82au) == 0x6e789e6aa1b965f4u);
 }
 
-TEST_CASE("sampler: regular samples are at the centres of a grid's cells")
+TEST_CASE("sampler: the samples of a grid are at the centres of its cells")
 {
-    const std::vector<Vec3> points = sample_points(SamplePattern::regular, 2);
+    const std::vector<Vec3> points = sample_points(SamplePattern::grid, 2);
     REQUIRE(points.size() == 4);
     CHECK(nearly_equal(points[0], {0.25, 0.25, 0}, 0.0));
     CHECK(nearly_equal(points[1], {0.75, 0.25, 0}, 0.0));
     CHECK(nearly_equal(points[2], {0.25, 0.75, 0}, 0.0));
     CHECK(nearly_equal(points[3], {0.75, 0.75, 0}, 0.0));
-    CHECK(empty_cells(sample_points(SamplePattern::regular, 32), 32) == 0);
+    CHECK(empty_cells(sample_points(SamplePattern::grid, 32), 32) == 0);
 }
 
 TEST_CASE("sampler: there is one jittered sample in each cell, all over it")
@@ -180,8 +180,7 @@ TEST_CASE("sampler: random samples are anywhere")
 TEST_CASE("sampler: a single sample is in the centre unless it is random")
 {
     for (const std::uint64_t seed : {1u, 2u}) {
-        CHECK(nearly_equal(sample_points(SamplePattern::regular, 1, seed).at(0), {0.5, 0.5, 0},
-                           0.0));
+        CHECK(nearly_equal(sample_points(SamplePattern::grid, 1, seed).at(0), {0.5, 0.5, 0}, 0.0));
         CHECK(nearly_equal(sample_points(SamplePattern::jittered, 1, seed).at(0), {0.5, 0.5, 0},
                            0.0));
         CHECK(!nearly_equal(sample_points(SamplePattern::random, 1, seed).at(0), {0.5, 0.5, 0},
@@ -191,7 +190,7 @@ TEST_CASE("sampler: a single sample is in the centre unless it is random")
 
 TEST_CASE("sampler: the samples of two squares are as those of one")
 {
-    for (const SamplePattern pattern : {SamplePattern::regular, SamplePattern::jittered}) {
+    for (const SamplePattern pattern : {SamplePattern::grid, SamplePattern::jittered}) {
         const PointPairs points = sample_pairs(pattern, 32);
         CHECK(points.first.size() == 1024);
         CHECK(empty_cells(points.first, 32) == 0);
@@ -204,9 +203,9 @@ TEST_CASE("sampler: the samples of two squares are as those of one")
     }
 
     // If nothing is left to chance, the same places go together.
-    const PointPairs regular = sample_pairs(SamplePattern::regular, 4);
-    for (std::size_t i = 0; i < regular.first.size(); ++i) {
-        CHECK(nearly_equal(regular.first[i], regular.second.at(i), 0.0));
+    const PointPairs grid = sample_pairs(SamplePattern::grid, 4);
+    for (std::size_t i = 0; i < grid.first.size(); ++i) {
+        CHECK(nearly_equal(grid.first[i], grid.second.at(i), 0.0));
     }
 
     const PointPairs points = sample_pairs(SamplePattern::random, 32);
@@ -263,7 +262,7 @@ TEST_CASE("sampler: the samples of two squares do not follow each other")
 
 TEST_CASE("sampler: each pattern has a name")
 {
-    CHECK(sample_pattern("regular") == SamplePattern::regular);
+    CHECK(sample_pattern("grid") == SamplePattern::grid);
     CHECK(sample_pattern("jittered") == SamplePattern::jittered);
     CHECK(sample_pattern("random") == SamplePattern::random);
     CHECK_THROWS_AS(sample_pattern("Random"), std::invalid_argument);

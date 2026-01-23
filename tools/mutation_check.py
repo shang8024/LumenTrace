@@ -62,7 +62,7 @@ QUAD_BOUNDS = 'std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0'
 QUAD_RANGE = 'if (!(t > t_min && t < t_max)) {'
 LOCAL_DIRECTION = 'multiply(inverse_, ray.direction)}'
 CLAMP = 'std::clamp(value, 0.0, 1.0)'
-CENTRED = 'pattern_ == SamplePattern::regular || side == 1'
+CENTRED = 'pattern_ == SamplePattern::grid || side == 1'
 
 MUTATIONS = [
     ('camera: position ignored', CAMERA, ': position_(position)', ': position_(Vec3{})'),
@@ -106,15 +106,15 @@ MUTATIONS = [
 
     ('sampler: a cell begins at its centre', SAMPLER_HEADER, 'centred ? 0.5 : rng_.uniform()',
      'centred ? 0.0 : rng_.uniform()'),
-    ('sampler: regular samples are jittered', SAMPLER_HEADER, CENTRED, 'side == 1'),
-    ('sampler: jittered samples are regular', SAMPLER_HEADER, CENTRED, 'true'),
+    ('sampler: the samples of a grid are jittered', SAMPLER_HEADER, CENTRED, 'side == 1'),
+    ('sampler: jittered samples are in a grid', SAMPLER_HEADER, CENTRED, 'true'),
     ('sampler: a single jittered sample is random', SAMPLER_HEADER, CENTRED,
-     'pattern_ == SamplePattern::regular'),
+     'pattern_ == SamplePattern::grid'),
     ('sampler: random samples are jittered', SAMPLER_HEADER,
      'if (pattern_ == SamplePattern::random) {', 'if (false) {'),
     ('sampler: jittered samples are random', SAMPLER_HEADER,
      'if (pattern_ == SamplePattern::random) {',
-     'if (pattern_ != SamplePattern::regular && side > 1) {'),
+     'if (pattern_ != SamplePattern::grid && side > 1) {'),
     ('sampler: the same cells across as down', SAMPLER_HEADER, 'place(row, side)',
      'place(column, side)'),
     ('sampler: samples on the diagonal of their cells', SAMPLER_HEADER,
@@ -126,7 +126,7 @@ MUTATIONS = [
      'rng_.uniform() * (left - 1.0)'),
     ('sampler: only the first cell is left to chance', SAMPLER, 'next != numbers.end()',
      'next == numbers.begin()'),
-    ('sampler: regular samples go together by chance', SAMPLER_HEADER,
+    ('sampler: the samples of two grids go together by chance', SAMPLER_HEADER,
      'if (pattern_ == SamplePattern::jittered) {', 'if (side > 1) {'),
     ('sampler: one cell of the second square for all', SAMPLER_HEADER, '++cell;', ''),
     ('sampler: any number of samples accepted', SAMPLER,
@@ -760,7 +760,8 @@ MUTATIONS = [
      'static_cast<void>(value);'),
     ('cli: height option not passed to the renderer', CLI,
      '.height = options.height,', '.height = options.width,'),
-    ('cli: samples not passed to the renderer', CLI, '.samples_per_pixel = options.samples,', ''),
+    ('cli: pixel samples not passed to the renderer', CLI,
+     '.samples_per_pixel = options.pixel_samples,', ''),
     ('cli: seed not passed to the renderer', CLI,
      '.seed = static_cast<std::uint64_t>(options.seed)', '.seed = 0'),
     ('cli: any number of samples accepted', CLI, 'if (samples_per_side(samples) == 0) {',

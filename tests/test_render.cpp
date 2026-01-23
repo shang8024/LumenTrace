@@ -297,18 +297,18 @@ TEST_CASE("render: the samples are where they are asked to be")
             {.width = 1, .height = 1, .samples_per_pixel = samples, .pattern = pattern}));
         return keeper.points;
     };
-    const std::vector<Vec3> regular = points(SamplePattern::regular, 4);
-    REQUIRE(regular.size() == 4);
-    CHECK(test::nearly_equal(regular[0], {-0.5, 0.5, 0}, 1e-15));
-    CHECK(test::nearly_equal(regular[1], {0.5, 0.5, 0}, 1e-15));
-    CHECK(test::nearly_equal(regular[2], {-0.5, -0.5, 0}, 1e-15));
-    CHECK(test::nearly_equal(regular[3], {0.5, -0.5, 0}, 1e-15));
+    const std::vector<Vec3> grid = points(SamplePattern::grid, 4);
+    REQUIRE(grid.size() == 4);
+    CHECK(test::nearly_equal(grid[0], {-0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(grid[1], {0.5, 0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(grid[2], {-0.5, -0.5, 0}, 1e-15));
+    CHECK(test::nearly_equal(grid[3], {0.5, -0.5, 0}, 1e-15));
     CHECK(!test::nearly_equal(points(SamplePattern::random, 1).at(0), {0, 0, 0}, 1e-3));
 
     // So are those that an integrator takes.
     const NumberKeeper keeper;
     static_cast<void>(
-        render(Scene{}, keeper, {.width = 1, .height = 1, .pattern = SamplePattern::regular}));
+        render(Scene{}, keeper, {.width = 1, .height = 1, .pattern = SamplePattern::grid}));
     CHECK((keeper.numbers == std::vector<double>{0.25, 0.75, 0.25, 0.75}));
 }
 
@@ -362,7 +362,7 @@ TEST_CASE("depth of field: things at the right distance are sharp")
                       {.width = 32,
                        .height = 32,
                        .samples_per_pixel = 16,
-                       .pattern = SamplePattern::regular});
+                       .pattern = SamplePattern::grid});
     };
     const Image sharp = rendered({});
     CHECK(same_pixels(rendered({.radius = 0.5, .focus_distance = 1.0}), sharp));
@@ -448,7 +448,7 @@ TEST_CASE("render: without chance the seed makes no difference")
                       {.width = 24,
                        .height = 16,
                        .samples_per_pixel = 4,
-                       .pattern = SamplePattern::regular,
+                       .pattern = SamplePattern::grid,
                        .seed = seed});
     };
     CHECK(same_pixels(with_seed(0), with_seed(3)));

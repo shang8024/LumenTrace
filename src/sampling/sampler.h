@@ -13,7 +13,7 @@ namespace lt {
 
 // Where the samples of a square are, such as those of a pixel.
 enum class SamplePattern {
-    regular,   // One at the centre of each cell of a grid.
+    grid,      // One at the centre of each cell of a grid.
     jittered,  // One at a random place in each cell of a grid. A single one is at the centre.
     random,    // Each at a random place in the square.
 };
@@ -50,7 +50,7 @@ public:
 
     // The same for two squares at once, such as a pixel and a lens: call
     // visit(x, y, u, v) with a place in each. The places in each square are as
-    // above. Unless they are regular, it is left to chance which go together.
+    // above. Except in a grid, it is left to chance which go together.
     template <typename Visit>
     void sample_squares(int side, Visit visit)
     {
@@ -78,7 +78,7 @@ private:
         if (pattern_ == SamplePattern::random) {
             return rng_.uniform();
         }
-        const bool centred = pattern_ == SamplePattern::regular || side == 1;
+        const bool centred = pattern_ == SamplePattern::grid || side == 1;
         return (cell + (centred ? 0.5 : rng_.uniform())) / side;
     }
 

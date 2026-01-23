@@ -368,9 +368,9 @@ TEST_CASE("area light: a straight edge casts a shadow with a soft border")
         check_nearly_equal(probe.color(), {share, share, share}, 2e-4);
     }
 
-    // With regular samples in 4 columns, it fades in 4 steps.
+    // With a grid of 4 columns, it fades in 4 steps.
     probe.light_samples = 16;
-    probe.pattern = SamplePattern::regular;
+    probe.pattern = SamplePattern::grid;
     for (int step = -8; step <= 8; ++step) {
         probe.hit.point = {step * 0.1 / 99.0, 0, 0};
         double share = 0.0;
