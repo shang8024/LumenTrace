@@ -4,7 +4,6 @@
 #include "sampling/disc.h"
 #include "sampling/rng.h"
 
-#include <algorithm>
 #include <stdexcept>
 
 namespace lt {
@@ -12,6 +11,7 @@ namespace {
 
 // The threads render the image in square tiles with this many pixels on a side.
 constexpr int tile_side = 16;
+constexpr int tile_pixels = tile_side * tile_side;
 
 }  // namespace
 
@@ -63,17 +63,22 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderSetti
     // Start at the top left.
     const int columns = (settings.width + tile_side - 1) / tile_side;
     const int rows = (settings.height + tile_side - 1) / tile_side;
-    parallel_for(columns * rows, settings.threads, [&](int tile) {
+    const auto render_pixels = [&](int begin, int end) {
+        const int tile = begin / tile_pixels;
         const int left = tile % columns * tile_side;
         const int top = tile / columns * tile_side;
-        const int right = std::min(left + tile_side, settings.width);
-        const int bottom = std::min(top + tile_side, settings.height);
-        for (int y = top; y < bottom; ++y) {
-            for (int x = left; x < right; ++x) {
+        for (int index = begin; index < end; ++index) {
+            const int pixel = index % tile_pixels;
+            const int x = left + pixel % tile_side;
+            const int y = top + pixel / tile_side;
+
+            // The tiles at the right and the bottom can be larger than what is left.
+            if (x < settings.width && y < settings.height) {
                 render_pixel(x, y);
             }
         }
-    });
+    };
+    parallel_for(columns * rows * tile_pixels, tile_pixels, settings.threads, render_pixels);
 
     return image;
 }

@@ -115,7 +115,10 @@ lumentrace --scene scenes/soft-shadows.json --width 360 --height 240 --sampler g
 
 ## Speed
 
-The threads share the work, and the image does not depend on their number.
+Each thread renders a tile of 16 by 16 pixels at a time. When no tile is left, it
+helps the others with the pixels of theirs, so a tile that takes long does not
+keep the rest waiting. The image does not depend on the number of threads.
+
 This is how long the picture with the soft shadows takes on a laptop with an
 Intel Core i9-13900H, built with Visual Studio 2022:
 
@@ -231,7 +234,7 @@ ThreadSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 391 bugs on its list.
+tests catch all 402 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

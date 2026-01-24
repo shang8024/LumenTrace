@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <set>
@@ -108,19 +109,52 @@ public:
     }
 };
 
+// parallel_for with a call for each number.
+void parallel_for_each(int count, int batch_size, int threads,
+                       const std::function<void(int)>& task)
+{
+    parallel_for(count, batch_size, threads, [&](int begin, int end) {
+        for (int number = begin; number < end; ++number) {
+            task(number);
+        }
+    });
+}
+
 }  // namespace
 
-TEST_CASE("parallel: every call is made once")
+TEST_CASE("parallel: the task is done once for each number")
 {
     for (const int count : {0, 1, 2, 7, 1000}) {
-        for (const int threads : {1, 2, 3, 16}) {
-            std::vector<std::atomic<int>> calls(static_cast<std::size_t>(count));
-            parallel_for(count, threads,
-                         [&](int index) { ++calls.at(static_cast<std::size_t>(index)); });
-            CHECK(std::all_of(calls.begin(), calls.end(),
-                              [](const std::atomic<int>& number) { return number == 1; }));
+        for (const int batch_size : {1, 3, 100}) {
+            for (const int threads : {1, 2, 3, 16}) {
+                std::vector<std::atomic<int>> times(static_cast<std::size_t>(count));
+                parallel_for_each(count, batch_size, threads, [&](int number) {
+                    ++times.at(static_cast<std::size_t>(number));
+                });
+                CHECK(std::all_of(times.begin(), times.end(),
+                                  [](const std::atomic<int>& number) { return number == 1; }));
+            }
         }
     }
+}
+
+TEST_CASE("parallel: the numbers of a call are in one batch")
+{
+    std::atomic<int> wrong = 0;
+    parallel_for(1000, 70, 4, [&](int begin, int end) {
+        wrong += begin < end && begin / 70 == (end - 1) / 70 ? 0 : 1;
+    });
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("parallel: calls are for several numbers while there are batches left")
+{
+    std::vector<std::pair<int, int>> calls;
+    parallel_for(96, 32, 1, [&](int begin, int end) { calls.emplace_back(begin, end); });
+    REQUIRE(calls.size() == 16 + 16 + 32);
+    CHECK(calls.at(0) == std::pair(0, 2));
+    CHECK(calls.at(31) == std::pair(62, 64));
+    CHECK(calls.at(32) == std::pair(64, 65));
 }
 
 TEST_CASE("parallel: the threads work at the same time")
@@ -128,16 +162,48 @@ TEST_CASE("parallel: the threads work at the same time")
     for (const int threads : {2, 5}) {
         Meeting meeting(threads);
         std::atomic<int> met = 0;
-        parallel_for(threads, threads, [&](int) { met += meeting.arrive() ? 1 : 0; });
+        parallel_for_each(threads, 1, threads, [&](int) { met += meeting.arrive() ? 1 : 0; });
         CHECK(met == threads);
     }
+}
+
+TEST_CASE("parallel: each thread takes a batch of its own")
+{
+    // The threads wait for each other at their first numbers.
+    Meeting meeting(3);
+    ThreadCounter counter;
+    std::mutex mutex;
+    std::set<int> first_numbers;
+    parallel_for_each(30, 10, 3, [&](int number) {
+        if (counter.add()) {
+            {
+                const std::lock_guard lock(mutex);
+                first_numbers.insert(number);
+            }
+            meeting.arrive();
+        }
+    });
+    CHECK(first_numbers == (std::set{0, 10, 20}));
+}
+
+TEST_CASE("parallel: a thread with no batch left helps the others")
+{
+    // Two numbers of the same batch wait for each other.
+    Meeting meeting(2);
+    std::atomic<int> met = 0;
+    parallel_for_each(100, 10, 2, [&](int number) {
+        if (number < 2) {
+            met += meeting.arrive() ? 1 : 0;
+        }
+    });
+    CHECK(met == 2);
 }
 
 TEST_CASE("parallel: there are no more threads than asked for")
 {
     for (const int threads : {1, 3}) {
         ThreadCounter counter;
-        parallel_for(40, threads, [&](int) {
+        parallel_for_each(40, 4, threads, [&](int) {
             counter.add();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         });
@@ -151,31 +217,34 @@ TEST_CASE("parallel: there are no more threads than asked for")
 TEST_CASE("parallel: an exception ends the work and comes out")
 {
     for (const int threads : {1, 4}) {
-        std::atomic<int> calls = 0;
-        const auto task = [&](int index) {
-            ++calls;
-            if (index == 5) {
+        std::atomic<int> done = 0;
+        const auto task = [&](int number) {
+            ++done;
+            if (number == 5) {
                 throw std::runtime_error("five");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         };
-        CHECK_THROWS_AS(parallel_for(1000, threads, task), std::runtime_error);
-        CHECK(calls >= 6);
-        CHECK(calls < 1000);
+        CHECK_THROWS_AS(parallel_for_each(1000, 10, threads, task), std::runtime_error);
+        CHECK(done >= 6);
+        CHECK(done < 1000);
     }
 
     // Many at a time.
     const auto fail = [](int) { throw std::runtime_error("all"); };
-    CHECK_THROWS_AS(parallel_for(100, 8, fail), std::runtime_error);
+    CHECK_THROWS_AS(parallel_for_each(100, 1, 8, fail), std::runtime_error);
 }
 
 TEST_CASE("threads: a render uses as many as it is told to")
 {
-    for (const int threads : {1, 4}) {
-        const MeetingIntegrator integrator(threads);
-        static_cast<void>(
-            render(Scene{}, integrator, {.width = 64, .height = 64, .threads = threads}));
-        CHECK(integrator.threads() == threads);
+    // Even when there is only a pixel for each.
+    for (const int side : {64, 2}) {
+        for (const int threads : {1, 4}) {
+            const MeetingIntegrator integrator(threads);
+            static_cast<void>(
+                render(Scene{}, integrator, {.width = side, .height = side, .threads = threads}));
+            CHECK(integrator.threads() == threads);
+        }
     }
 
     for (const int threads : {0, -1}) {
