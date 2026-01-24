@@ -30,7 +30,9 @@ std::optional<Shape::LocalHit> Quad::intersect_local(const Ray& ray, double t_mi
 
     return LocalHit{.t = t,
                     .normal = {0.0, 0.0, 1.0},
-                    .uv = {0.5 * (point.x + 1.0), 0.5 * (point.y + 1.0)}};
+                    .uv = {0.5 * (point.x + 1.0), 0.5 * (point.y + 1.0)},
+                    .along_u = {1.0, 0.0, 0.0},
+                    .along_v = {0.0, 1.0, 0.0}};
 }
 
 }  // namespace lt

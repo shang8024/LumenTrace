@@ -41,7 +41,7 @@ public:
     Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const override;
 };
 
-// Shows the surface normal as a colour. Each component goes from [-1, 1] to
+// Shows the shading normal as a colour. Each component goes from [-1, 1] to
 // [0, 1], so a surface facing +x is reddish, +y greenish and +z bluish.
 class NormalIntegrator final : public Integrator {
 public:

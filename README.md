@@ -249,7 +249,7 @@ ThreadSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 419 bugs on its list.
+tests catch all 447 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

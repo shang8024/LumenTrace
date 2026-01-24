@@ -102,6 +102,15 @@ Uv uv_hit(const Shape& shape, const Ray& ray)
     return hit->uv;
 }
 
+// How much u and v grow on a small step along a surface, for each unit of the way.
+Uv growth_along(const Shape& shape, const Hit& hit, Vec3 direction)
+{
+    const double step = 1e-6;
+    const Vec3 above = hit.point + step * normalized(direction) + hit.normal;
+    const Uv uv = uv_hit(shape, {above, -hit.normal});
+    return {(uv.u - hit.uv.u) / step, (uv.v - hit.uv.v) / step};
+}
+
 // The direction in which function grows fastest at a point, by central
 // differences. Its length is not meaningful.
 template <typename Function>
@@ -519,6 +528,65 @@ TEST_CASE("uv: a picture is not mirrored when seen from outside")
         }
         CHECK(checked > 500);
         CHECK(mirrored == 0);
+    }
+}
+
+TEST_CASE("uv: a hit has the directions in which u and v grow")
+{
+    const Transform placements[] = {
+        Transform{},
+        Transform::translate({0.4, -0.3, -6}) * Transform::rotate_z(25) *
+            Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6}),
+        // Sheared and mirrored.
+        Transform::from_axes({1.2, 0.3, 0}, {-0.4, 0.9, 0.2}, {0.1, 0, -1.1}),
+    };
+    for (const Transform& placement : placements) {
+        const Sphere sphere(placement);
+        const Cylinder cylinder(placement);
+        const Quad quad(placement);
+        for (const Shape* shape : {static_cast<const Shape*>(&sphere),
+                                   static_cast<const Shape*>(&cylinder),
+                                   static_cast<const Shape*>(&quad)}) {
+            Random random;
+            int checked = 0;
+            for (int i = 0; i < 1000; ++i) {
+                const Vec3 eye = placement.point_to_world(5.0 * random.unit_vector());
+                const Vec3 target = placement.point_to_world(0.7 * random.unit_vector());
+                const std::optional<Hit> hit =
+                    shape->intersect({eye, normalized(target - eye)}, 0.0, 100.0);
+                if (!hit || !hit->front_face) {
+                    continue;
+                }
+                CHECK_NEAR(dot(hit->normal, normalized(hit->along_u)), 0.0, 1e-12);
+                CHECK_NEAR(dot(hit->normal, normalized(hit->along_v)), 0.0, 1e-12);
+
+                // Leave out the edges of the picture, and so a sphere's poles too.
+                const auto is_inside = [](double place) { return std::abs(place - 0.5) < 0.45; };
+                if (!is_inside(hit->uv.u) || !is_inside(hit->uv.v)) {
+                    continue;
+                }
+                const Uv right = growth_along(*shape, *hit, hit->along_u);
+                CHECK(right.u > 0.0);
+                CHECK(std::abs(right.v) < 1e-3 * right.u);
+                const Uv up = growth_along(*shape, *hit, hit->along_v);
+                CHECK(up.v > 0.0);
+                CHECK(std::abs(up.u) < 1e-3 * up.v);
+                ++checked;
+            }
+            CHECK(checked > 200);
+        }
+    }
+}
+
+TEST_CASE("uv: the poles of a sphere have directions too")
+{
+    // They are on every meridian. The one through +z is where u is 0.5.
+    const Sphere sphere(Transform{});
+    for (const double y : {1.0, -1.0}) {
+        const std::optional<Hit> pole = sphere.intersect({{0, 3 * y, 0}, {0, -y, 0}}, 0.0, 9.0);
+        REQUIRE(pole.has_value());
+        CHECK(nearly_equal(pole->along_u, {1, 0, 0}, 1e-15));
+        CHECK(nearly_equal(pole->along_v, {0, 0, -y}, 1e-15));
     }
 }
 

@@ -14,7 +14,8 @@ struct LitPoint {
     const Material& material;
     Color color;
     Vec3 point;
-    Vec3 normal;
+    Vec3 surface_normal;
+    Vec3 normal;  // For shading.
     Vec3 to_viewer;
 };
 
@@ -23,14 +24,14 @@ Color light_from(const PointLight& light, const LitPoint& lit)
 {
     // A lamp behind the surface cannot reach the side the viewer sees.
     const Vec3 offset = light.position - lit.point;
-    if (!(dot(lit.normal, offset) > 0.0)) {
+    if (!(dot(lit.surface_normal, offset) > 0.0 && dot(lit.normal, offset) > 0.0)) {
         return {};
     }
 
     const Vec3 to_light = normalized(offset);
 
     // The shadow ray ends at the lamp, and does not go on to an object behind it.
-    const Vec3 start = spawn_ray(lit.point, lit.normal, to_light).origin;
+    const Vec3 start = spawn_ray(lit.point, lit.surface_normal, to_light).origin;
     const Vec3 path = light.position - start;
     const double visibility =
         lit.scene.visibility({start, normalized(path)}, 0.0, length(path));
@@ -83,12 +84,14 @@ Color direct_lighting(const Scene& scene, const SceneHit& hit, Vec3 to_viewer, i
                       Sampler& sampler)
 {
     const Material& material = hit.object->material;
+    const double side = hit.hit.front_face ? 1.0 : -1.0;
     const LitPoint lit{
         .scene = scene,
         .material = material,
         .color = material.color_at(hit.hit.uv),
         .point = hit.hit.point,
-        .normal = hit.hit.front_face ? hit.hit.normal : -hit.hit.normal,
+        .surface_normal = hit.hit.normal * side,
+        .normal = hit.hit.shading_normal * side,
         .to_viewer = to_viewer,
     };
 

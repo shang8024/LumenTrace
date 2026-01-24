@@ -108,6 +108,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_sampling.cpp
         tests/test_scene_file.cpp
         tests/test_shading.cpp
+        tests/test_shading_normal.cpp
         tests/test_shapes.cpp
         tests/test_texture.cpp
     )

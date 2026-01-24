@@ -115,6 +115,11 @@ Vec3 Transform::point_to_local(Vec3 point) const
     return multiply(inverse_, point - translation_);
 }
 
+Vec3 Transform::vector_to_world(Vec3 vector) const
+{
+    return multiply(linear_, vector);
+}
+
 Vec3 Transform::normal_to_world(Vec3 normal) const
 {
     // Multiply by the transpose of the inverse: combine its rows as columns.

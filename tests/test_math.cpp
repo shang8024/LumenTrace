@@ -47,6 +47,22 @@ TEST_CASE("vec3: a mirror turns back only the part along its normal")
     CHECK(nearly_equal(tilted, {17.0 / 9, -56.0 / 9, 25.0 / 9}, 1e-14));
 }
 
+TEST_CASE("vec3: a direction is turned to one side of a surface if it goes to the other")
+{
+    const Vec3 up{0, 1, 0};
+    CHECK(nearly_equal(turned_to_side({0.6, 0.8, 0}, up), {0.6, 0.8, 0}, 0.0));
+    CHECK(nearly_equal(turned_to_side({0.6, 1e-5, 0.8}, up), {0.6, 1e-5, 0.8}, 0.0));
+
+    for (const Vec3 below : {Vec3{0.6, -0.8, 0}, Vec3{1, 0, 0}, Vec3{1, -1e-12, 0}}) {
+        const Vec3 turned = turned_to_side(below, up);
+        CHECK_NEAR(length(turned), 1.0, 1e-15);
+        CHECK(turned.y > 0.0);
+        CHECK(turned.y < 0.01);
+        CHECK(turned.x > 0.9);
+    }
+    CHECK(turned_to_side({0, -1, 0}, up).y > 0.0);
+}
+
 TEST_CASE("color: light is filtered one channel at a time")
 {
     const Color filtered = Color{1.0, 0.5, 0.25} * Color{0.5, 0.5, 2.0};
@@ -116,6 +132,15 @@ TEST_CASE("transform: point_to_local undoes point_to_world")
     for (const Vec3 point : {Vec3{0, 0, 0}, Vec3{1, 2, 3}, Vec3{-5, 0.5, 9}}) {
         CHECK(nearly_equal(placed.point_to_local(placed.point_to_world(point)), point, 1e-12));
     }
+}
+
+TEST_CASE("transform: the way from one point to another has no position")
+{
+    const Transform placed = skewed_placement();
+    const Vec3 a{1, 2, 3};
+    const Vec3 b{-5, 0.5, 9};
+    CHECK(nearly_equal(placed.vector_to_world(b - a),
+                       placed.point_to_world(b) - placed.point_to_world(a), 1e-12));
 }
 
 TEST_CASE("transform: a ray keeps its t in object space")

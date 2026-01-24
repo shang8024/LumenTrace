@@ -16,6 +16,20 @@ struct Hit {
     Vec3 normal;  // Unit length, pointing out of the surface.
     bool front_face = true;  // False when the ray arrives from the inside.
     Uv uv{};
+
+    // The directions along the surface in which u and v grow. Their length means
+    // nothing, but it is not 0.
+    Vec3 along_u{};
+    Vec3 along_v{};
+
+    // Light treats the surface as if this were its normal. Where it is not, the surface
+    // looks rounder or rougher than it is. Unit length. The ray arrives from the same
+    // side of it as of the surface.
+    Vec3 shading_normal{};
+
+    // Change the shading normal. If the ray of the hit would arrive from the wrong side
+    // of the new one, it is turned as far as it has to be.
+    void set_shading_normal(Vec3 unit_normal, const Ray& ray);
 };
 
 // A surface defined in its own object space and placed by a transform.
@@ -35,6 +49,9 @@ protected:
         double t = 0.0;
         Vec3 normal;  // Object space, outward, any non-zero length.
         Uv uv;
+        Vec3 along_u;  // As in Hit, but in object space.
+        Vec3 along_v;
+        std::optional<Vec3> shading_normal{};  // If it is another one. Any non-zero length.
     };
 
     explicit Shape(const Transform& object_to_world);

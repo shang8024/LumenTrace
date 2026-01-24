@@ -19,7 +19,11 @@ namespace {
 struct Probe {
     Scene scene;
     SceneObject object;
-    Hit hit{.t = 1.0, .point = {0, 0, 0}, .normal = {0, 1, 0}, .front_face = true};
+    Hit hit{.t = 1.0,
+            .point = {0, 0, 0},
+            .normal = {0, 1, 0},
+            .front_face = true,
+            .shading_normal = {0, 1, 0}};
     Vec3 to_viewer{0, 1, 0};
     int light_samples = 16;
     SamplePattern pattern = SamplePattern::jittered;
@@ -191,6 +195,39 @@ TEST_CASE("shading: the side the viewer sees is the side that is lit")
     CHECK_COLOR(probe.color(), 0.0, 0.0, 0.0);
 }
 
+TEST_CASE("shading: light falls the way the shading normal says")
+{
+    // The floor looks as if it leaned by 30 degrees. The lamp is 20 degrees from there,
+    // and so is its mirror direction.
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.25, .shininess = 50};
+    probe.hit.shading_normal = leaning(30);
+    const double expected = 0.1 + 0.5 * std::cos(20.0 * std::numbers::pi / 180.0) + 0.25;
+    for (const double side : {1.0, -1.0}) {
+        probe.hit.front_face = side > 0.0;
+        probe.scene.lights = {{.position = 5.0 * side * leaning(50)}};
+        probe.to_viewer = side * leaning(10);
+        CHECK_COLOR(probe.color(), expected, expected, expected);
+    }
+}
+
+TEST_CASE("shading: a lamp must be in front of both the surface and its shading normal")
+{
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.5, .shininess = 1};
+    probe.hit.shading_normal = leaning(60);
+    probe.scene.lights = {{.position = 5.0 * leaning(100)}};
+    CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);
+    probe.scene.lights = {{.position = 5.0 * leaning(-40)}};
+    CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);
+
+    // The floor does not keep light from itself, however far it seems to lean.
+    probe.scene.add(std::make_unique<Quad>(Transform::rotate_x(-90)));
+    probe.hit.shading_normal = leaning(95);
+    probe.scene.lights = {{.position = 5.0 * leaning(40)}};
+    CHECK(probe.color().r > 0.3);
+}
+
 TEST_CASE("shadow: something between the point and the lamp blocks the light")
 {
     Probe probe;
@@ -263,7 +300,7 @@ TEST_CASE("shadow: a closed shape keeps out the light of a lamp outside it")
     probe.scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0));
     probe.scene.lights = {{.position = {0.5, 3, 1}}};
     for (int degrees = 0; degrees < 360; degrees += 5) {
-        probe.hit.normal = leaning(degrees);
+        probe.hit.normal = probe.hit.shading_normal = leaning(degrees);
         probe.hit.point = probe.hit.normal;
         probe.to_viewer = -probe.hit.normal;
         CHECK_COLOR(probe.color(), 0.1, 0.1, 0.1);
@@ -277,7 +314,7 @@ TEST_CASE("shadow: the lit half of a ball is free of its own shadow")
     probe.scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0));
     probe.scene.lights = {{.position = {0, 1000, 0}}};
     for (int degrees = -89; degrees <= 89; ++degrees) {
-        probe.hit.normal = leaning(degrees);
+        probe.hit.normal = probe.hit.shading_normal = leaning(degrees);
         probe.hit.point = probe.hit.normal;
         probe.to_viewer = probe.hit.normal;
         CHECK_NEAR(probe.color().r, std::cos(degrees * std::numbers::pi / 180.0), 2e-3);

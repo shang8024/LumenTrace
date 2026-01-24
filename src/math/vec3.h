@@ -77,4 +77,12 @@ constexpr Vec3 reflect(Vec3 direction, Vec3 normal)
     return direction - normal * (2.0 * dot(direction, normal));
 }
 
+// Turn a direction to the side of a surface that the normal points to, so that it
+// goes just above the surface. One on that side already is kept. Both have unit length.
+inline Vec3 turned_to_side(Vec3 direction, Vec3 normal)
+{
+    const double height = dot(direction, normal);
+    return height > 0.0 ? direction : normalized(direction + normal * (0.001 - height));
+}
+
 }  // namespace lt

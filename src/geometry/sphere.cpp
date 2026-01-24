@@ -8,13 +8,6 @@
 namespace lt {
 namespace {
 
-Uv uv_at(Vec3 point)
-{
-    const double from_axis = std::sqrt(point.x * point.x + point.z * point.z);
-    return {u_around_y_axis(point.x, point.z),
-            0.5 + std::atan2(point.y, from_axis) / std::numbers::pi};
-}
-
 Transform placement(Vec3 center, double radius)
 {
     if (!(radius > 0.0)) {
@@ -52,9 +45,22 @@ std::optional<Shape::LocalHit> Sphere::intersect_local(const Ray& ray, double t_
     const double root = std::sqrt(discriminant);
     for (const double t : {(-half_b - root) / a, (-half_b + root) / a}) {
         if (t > t_min && t < t_max) {
-            // On a unit sphere the outward normal is the point itself.
             const Vec3 point = ray.at(t);
-            return LocalHit{.t = t, .normal = point, .uv = uv_at(point)};
+
+            // The way out from the y axis. A pole is on the axis, where any will do.
+            const double from_axis = std::sqrt(point.x * point.x + point.z * point.z);
+            const double out_x = from_axis > 0.0 ? point.x / from_axis : 0.0;
+            const double out_z = from_axis > 0.0 ? point.z / from_axis : 1.0;
+
+            // On a unit sphere the outward normal is the point itself.
+            return LocalHit{
+                .t = t,
+                .normal = point,
+                .uv = {u_around_y_axis(point.x, point.z),
+                       0.5 + std::atan2(point.y, from_axis) / std::numbers::pi},
+                .along_u = {out_z, 0.0, -out_x},
+                .along_v = {-point.y * out_x, from_axis, -point.y * out_z},
+            };
         }
     }
 

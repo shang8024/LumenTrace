@@ -63,7 +63,7 @@ Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) 
 Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
 {
     return seen_along(scene, ray, [](const SceneHit& hit) {
-        const Vec3 normal = hit.hit.normal;
+        const Vec3 normal = hit.hit.shading_normal;
         return Color{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
     });
 }
@@ -117,24 +117,31 @@ Color WhittedIntegrator::trace_from(const SceneHit& scene_hit, const Scene& scen
         return shaded;
     }
 
+    // The normals on the side that the ray comes from.
     const Hit& hit = scene_hit.hit;
+    const double side = hit.front_face ? 1.0 : -1.0;
+    const Vec3 surface_normal = hit.normal * side;
+    const Vec3 normal = hit.shading_normal * side;
+
     const auto seen_in = [&](Vec3 direction) {
         const Ray onward = spawn_ray(hit.point, hit.normal, direction);
         return trace(scene, onward, bounces_left - 1, sampler);
     };
 
+    // The shading normal can send light to the wrong side of the surface. It then goes
+    // along the surface.
     Color total = shaded * (1.0 - mirror - glass);
     if (glass > 0.0) {
-        const Vec3 normal = hit.front_face ? hit.normal : -hit.normal;
         const double ratio = hit.front_face ? 1.0 / material.ior : material.ior;
         const double reflected = fresnel_reflectance(-dot(ray.direction, normal), ratio);
         if (const std::optional<Vec3> refracted = refract(ray.direction, normal, ratio)) {
-            total += seen_in(*refracted) * (glass * (1.0 - reflected));
+            total += seen_in(turned_to_side(*refracted, -surface_normal)) *
+                     (glass * (1.0 - reflected));
         }
         mirror += glass * reflected;
     }
     if (mirror > 0.0) {
-        total += seen_in(reflect(ray.direction, hit.normal)) * mirror;
+        total += seen_in(turned_to_side(reflect(ray.direction, normal), surface_normal)) * mirror;
     }
     return total;
 }

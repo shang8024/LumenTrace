@@ -27,6 +27,9 @@ public:
     Vec3 point_to_world(Vec3 point) const;
     Vec3 point_to_local(Vec3 point) const;
 
+    // The way from one point to another. Translation leaves it as it is.
+    Vec3 vector_to_world(Vec3 vector) const;
+
     // Normals use the inverse transpose, which keeps them perpendicular to
     // the surface under non-uniform scale and shear. The result is not unit
     // length.
