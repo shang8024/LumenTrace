@@ -10,7 +10,8 @@ The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
 lit by ambient light, by point lights with sharp shadows and by area
 lights with soft ones. They can be mirrors or glass, and images or
-checkerboards can cover them.
+checkerboards can cover them. The camera can blur what is out of focus.
+
 
 ## Build
 
@@ -113,6 +114,15 @@ noise, and one random place in each cell of the grid keeps the noise low.
 lumentrace --scene scenes/soft-shadows.json --width 360 --height 240 --sampler grid --output sampler-grid.png
 ```
 
+A lens shows things sharp at one distance, here that of the yellow ball. The
+closer or farther the others are, the more they are blurred.
+
+![Six coloured balls in a row on a chequered floor](docs/images/depth-of-field.png)
+
+```sh
+lumentrace --scene scenes/depth-of-field.json --width 720 --height 480 --pixel-samples 64 --output depth-of-field.png
+```
+
 ## Speed
 
 Each thread renders a tile of 16 by 16 pixels at a time. When no tile is left, it
@@ -170,7 +180,7 @@ each built-in scene, and more for the [pictures](#pictures).
 | Part | Keys |
 | --- | --- |
 | The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
-| `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out |
+| `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out. `lens_radius` (0) blurs what is closer or farther than `focus_distance`, which is the distance of `look_at` if left out. It takes several `--pixel-samples` to see it |
 | A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out |
 | A material | `color` (white), `texture`, the name of one that filters the colour (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
 | A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out |
@@ -206,6 +216,8 @@ unnoticed. An error message gives the place in the file, such as
 - The edge of a ball's shadow must lie within 0.000001 of where geometry
   puts it. The soft edge of the shadow of a wall in front of an area light
   must have the width that geometry gives it.
+- A ball that is out of focus must be blurred over as many pixels as
+  geometry predicts, and one that is in focus must stay sharp.
 - Mirror tests check where a flat mirror shows an object, how a mirror
   mixes its own colour with what it shows, and how many times a ray
   bounces between two mirrors.
@@ -234,7 +246,7 @@ ThreadSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 402 bugs on its list.
+tests catch all 405 bugs on its list.
 
 ```sh
 python tools/mutation_check.py

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [-1.0, 1.55, 6.8],
+    "look_at": [-0.2, 0.62, 0.2],
+    "fov": 33,
+    "lens_radius": 0.2
+  },
+  "background": [0.16, 0.24, 0.36],
+  "ambient_light": [0.80, 0.90, 1.0],
+  "textures": {
+    "tiles": {
+      "type": "checkerboard", "colors": [[1, 1, 1], [0.22, 0.24, 0.28]], "squares": [48, 48]
+    }
+  },
+  "materials": {
+    "floor": {
+      "color": [0.70, 0.66, 0.60], "texture": "tiles", "ambient": 0.16, "diffuse": 0.75,
+      "reflectivity": 0.10
+    },
+    "column": { "color": [0.85, 0.80, 0.72], "ambient": 0.16, "diffuse": 0.75 },
+    "red": {
+      "color": [0.80, 0.08, 0.07], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    },
+    "orange": {
+      "color": [0.92, 0.36, 0.04], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    },
+    "yellow": {
+      "color": [0.90, 0.66, 0.06], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    },
+    "green": {
+      "color": [0.10, 0.48, 0.16], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    },
+    "blue": {
+      "color": [0.06, 0.24, 0.68], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    },
+    "violet": {
+      "color": [0.36, 0.12, 0.58], "ambient": 0.14, "diffuse": 0.8, "specular": 0.7,
+      "shininess": 120, "reflectivity": 0.08
+    }
+  },
+  "lights": [
+    { "type": "point", "position": [-6, 9, 6], "intensity": [1.0, 0.95, 0.86] }
+  ],
+  "objects": [
+    {
+      "shape": "quad",
+      "material": "floor",
+      "transform": [{ "scale": 24 }, { "rotate_x": -90 }, { "translate": [0, 0, -14] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "red",
+      "transform": [{ "scale": 0.6 }, { "translate": [-1.85, 0.6, 2.8] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "orange",
+      "transform": [{ "scale": 0.6 }, { "translate": [-0.9, 0.6, 1.5] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "yellow",
+      "transform": [{ "scale": 0.6 }, { "translate": [0.1, 0.6, 0.0] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "green",
+      "transform": [{ "scale": 0.6 }, { "translate": [1.3, 0.6, -1.9] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "blue",
+      "transform": [{ "scale": 0.6 }, { "translate": [2.7, 0.6, -4.2] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "violet",
+      "transform": [{ "scale": 0.6 }, { "translate": [4.4, 0.6, -7.0] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "column",
+      "transform": [{ "scale": [0.45, 2.4, 0.45] }, { "translate": [-3.0, 2.4, -8] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "column",
+      "transform": [{ "scale": [0.45, 2.4, 0.45] }, { "translate": [-0.8, 2.4, -11] }]
+    },
+    {
+      "shape": "cylinder",
+      "material": "column",
+      "transform": [{ "scale": [0.45, 2.4, 0.45] }, { "translate": [1.8, 2.4, -14] }]
+    }
+  ]
+}

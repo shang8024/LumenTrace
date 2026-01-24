@@ -219,13 +219,23 @@ Thing find_named(const std::map<std::string, Thing>& things, const std::string& 
 
 Camera read_camera(const Node& node)
 {
-    node.allow_keys({"position", "look_at", "up", "fov"});
+    node.allow_keys({"position", "look_at", "up", "fov", "lens_radius", "focus_distance"});
     const Vec3 position = node.at("position").vector();
     const Vec3 target = node.at("look_at").vector();
     const std::optional<Node> up = node.find("up");
     const double fov = node.at("fov").number();
+
+    // What the camera looks at is sharp, unless the file says otherwise.
+    Lens lens{.focus_distance = length(target - position)};
+    if (const std::optional<Node> radius = node.find("lens_radius")) {
+        lens.radius = radius->number();
+    }
+    if (const std::optional<Node> distance = node.find("focus_distance")) {
+        lens.focus_distance = distance->number();
+    }
     return make_from(node, [&] {
-        return Camera(position, target - position, up ? up->vector() : Vec3{0.0, 1.0, 0.0}, fov);
+        return Camera(position, target - position, up ? up->vector() : Vec3{0.0, 1.0, 0.0}, fov,
+                      lens);
     });
 }
 

@@ -195,6 +195,29 @@ TEST_CASE("scene file: what is left out has a default")
     CHECK(empty.lights.empty());
 }
 
+TEST_CASE("scene file: a camera can have a lens")
+{
+    const auto camera_with = [](const std::string& keys) {
+        return load_text(R"({"version": 1, "objects": [], "camera":
+            {"position": [0, 0, 5], "look_at": [0, 0, 1], "fov": 60)" + keys + "}}").camera;
+    };
+    // The direction from the right edge of the lens to what is sharp in the middle.
+    const auto direction = [](const Camera& camera) {
+        return camera.ray_at(0.0, 0.0, 1.0, {1.0, 0.0}).direction;
+    };
+
+    const Camera focused = camera_with(R"(, "lens_radius": 0.5, "focus_distance": 2)");
+    CHECK(focused.has_lens());
+    CHECK(nearly_equal(focused.ray_at(0.0, 0.0, 1.0, {1.0, 0.0}).origin, {0.5, 0, 5}, 1e-15));
+    CHECK(nearly_equal(direction(focused), normalized({-0.5, 0, -2}), 1e-15));
+
+    // Otherwise what it looks at is sharp.
+    const Camera plain = camera_with(R"(, "lens_radius": 0.5)");
+    CHECK(nearly_equal(direction(plain), normalized({-0.5, 0, -4}), 1e-15));
+    CHECK(!camera_with(R"(, "focus_distance": 2)").has_lens());
+    CHECK(!camera_with("").has_lens());
+}
+
 TEST_CASE("scene file: an area light is a light and an object")
 {
     const std::string lamps = R"({"type": "area", "transform": [{"scale": 3}, {"rotate_x": 90}],
@@ -488,6 +511,12 @@ TEST_CASE("scene file: a number out of range is reported with its place")
     CHECK(error_after(R"("fov": 90)", R"("fov": 180)")
               .starts_with("camera: Camera field of view must be between"));
     CHECK(error_after(R"("up": [1, 0, 0])", R"("up": [0, 0, 2])").starts_with("camera: Camera"));
+    CHECK(error_after(R"("fov": 90)", R"("fov": 90, "lens_radius": -1)")
+              .starts_with("camera: Camera lens radius must be"));
+    CHECK(error_after(R"("fov": 90)", R"("fov": 90, "focus_distance": 0)")
+              .starts_with("camera: Camera focus distance must be"));
+    CHECK(error_after(R"("look_at": [1, 2, 0])", R"("look_at": [1, 2, 8])")
+              .starts_with("camera: Camera position, forward and up must be"));
     CHECK(error_after(R"({"scale": 2})", R"({"rotate_y": 9}, {"scale": 0})") ==
           "objects[0].transform[1]: Transform must be finite and invertible");
 }
@@ -515,6 +544,7 @@ TEST_CASE("scene file: the files in the scenes folder match their reference imag
         std::string_view file;
         std::string_view integrator;
         std::string_view golden;
+        int samples = 1;
     } scenes[] = {
         {"sphere.json", "ambient", "sphere-64.ppm"},
         {"shapes.json", "ambient", "shapes-64.ppm"},
@@ -525,10 +555,12 @@ TEST_CASE("scene file: the files in the scenes folder match their reference imag
         {"textures.json", "whitted", "textures-whitted-64.ppm"},
         {"glass.json", "whitted", "glass-whitted-64.ppm"},
         {"soft-shadows.json", "whitted", "soft-shadows-whitted-64.ppm"},
+        {"depth-of-field.json", "whitted", "depth-of-field-whitted-16-samples-64.ppm", 16},
     };
-    for (const auto& [file, integrator, golden] : scenes) {
+    for (const auto& [file, integrator, golden, samples] : scenes) {
         const Scene scene = load_scene(test::scene_path(file));
-        CHECK_GOLDEN(render(scene, *make_integrator(integrator), {.width = 64, .height = 64}),
+        CHECK_GOLDEN(render(scene, *make_integrator(integrator),
+                            {.width = 64, .height = 64, .samples_per_pixel = samples}),
                      golden);
     }
 }
