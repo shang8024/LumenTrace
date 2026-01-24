@@ -4,6 +4,7 @@
 #include "math/uv.h"
 #include "scene/texture.h"
 
+#include <algorithm>
 #include <memory>
 
 namespace lt {
@@ -34,8 +35,16 @@ struct Material {
     // Filters the colours above, if there is one.
     std::shared_ptr<const Texture> texture{};
 
+    // How much of the surface there is at each place, if it has holes: the red of this
+    // picture, from 0 for a hole to 1 for a place that hides all that is behind it.
+    std::shared_ptr<const Texture> alpha_map{};
+
     Color color_at(Uv uv) const { return texture ? color * texture->at(uv) : color; }
     Color emission_at(Uv uv) const { return texture ? emission * texture->at(uv) : emission; }
+    double alpha_at(Uv uv) const
+    {
+        return alpha_map ? std::clamp(alpha_map->at(uv).r, 0.0, 1.0) : 1.0;
+    }
 };
 
 }  // namespace lt

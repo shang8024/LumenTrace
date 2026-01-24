@@ -2,7 +2,6 @@
 
 #include "geometry/quad.h"
 
-#include <algorithm>
 #include <utility>
 
 namespace lt {
@@ -33,11 +32,21 @@ std::optional<SceneHit> Scene::closest_hit(const Ray& ray, double t_min, double 
     return closest;
 }
 
-bool Scene::occluded(const Ray& ray, double t_min, double t_max) const
+double Scene::visibility(const Ray& ray, double t_min, double t_max) const
 {
-    return std::any_of(objects.begin(), objects.end(), [&](const SceneObject& object) {
-        return object.shape->intersect(ray, t_min, t_max).has_value();
-    });
+    double share = 1.0;
+    for (const SceneObject& object : objects) {
+        // What gets past one hit can meet the same object again.
+        double start = t_min;
+        while (const std::optional<Hit> hit = object.shape->intersect(ray, start, t_max)) {
+            share *= 1.0 - object.material.alpha_at(hit->uv);
+            if (share == 0.0) {
+                return 0.0;
+            }
+            start = hit->t;
+        }
+    }
+    return share;
 }
 
 }  // namespace lt

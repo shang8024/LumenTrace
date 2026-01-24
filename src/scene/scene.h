@@ -40,9 +40,10 @@ struct Scene {
     // The nearest hit on any object with t_min < t < t_max.
     std::optional<SceneHit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 
-    // Whether anything is hit with t_min < t < t_max. Stops at the first hit
-    // it finds, so it is cheaper than closest_hit.
-    bool occluded(const Ray& ray, double t_min, double t_max) const;
+    // The share of light that gets past everything that is hit with t_min < t < t_max.
+    // Stops at the first hit that lets nothing through, so it is cheaper than
+    // closest_hit.
+    double visibility(const Ray& ray, double t_min, double t_max) const;
 };
 
 }  // namespace lt

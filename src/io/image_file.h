@@ -1,6 +1,7 @@
 #pragma once
 
 #include "image/image.h"
+#include "io/png.h"
 
 #include <filesystem>
 
@@ -16,7 +17,8 @@ bool is_image_file(const std::filesystem::path& path);
 void write_image(const std::filesystem::path& path, const Image& image);
 
 // Read a file that the file name says is of one of these kinds. Throws
-// std::runtime_error when the file cannot be read.
-Image read_image(const std::filesystem::path& path);
+// std::runtime_error when the file cannot be read. encoding is for PNG files. PPM
+// files are always linear.
+Image read_image(const std::filesystem::path& path, Encoding encoding = Encoding::srgb);
 
 }  // namespace lt

@@ -206,6 +206,23 @@ TEST_CASE("shadow: something between the point and the lamp blocks the light")
     CHECK_COLOR(probe.color(), 0.1 + 0.25 + 0.25 * std::pow(0.5, 32.0), 0.1, 0.1);
 }
 
+TEST_CASE("shadow: something that lets light through takes the rest of it")
+{
+    // Each wall of the ball lets half of the light through.
+    Probe probe;
+    probe.object.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.25};
+    probe.scene.lights = {{.position = {0, 5, 0}}};
+    probe.scene.add(
+        std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.5),
+        Material{.alpha_map = std::make_shared<Checkerboard>(Color{0.5, 0, 0}, Color{}, 1, 1)});
+    const double expected = 0.1 + 0.25 * 0.75;
+    CHECK_COLOR(probe.color(), expected, expected, expected);
+
+    probe.scene.lights.clear();
+    probe.scene.area_lights = {lamp_above(1000, 1)};
+    check_nearly_equal(probe.color(), {expected, expected, expected}, 1e-4);
+}
+
 TEST_CASE("shadow: things beyond the lamp or below the surface do not block it")
 {
     Probe probe;

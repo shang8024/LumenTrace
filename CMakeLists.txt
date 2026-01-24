@@ -100,6 +100,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_glass.cpp
         tests/test_image.cpp
         tests/test_main.cpp
+        tests/test_maps.cpp
         tests/test_math.cpp
         tests/test_optics.cpp
         tests/test_parallel.cpp

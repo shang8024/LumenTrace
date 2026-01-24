@@ -31,13 +31,15 @@ struct Png : png_image {
     }
 };
 
-std::array<double, 256> make_byte_to_linear()
+// The value that each byte stands for.
+std::array<double, 256> make_values(Encoding encoding)
 {
-    std::array<double, 256> table{};
-    for (std::size_t i = 0; i < table.size(); ++i) {
-        table[i] = srgb_to_linear(static_cast<double>(i) / 255.0);
+    std::array<double, 256> values{};
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const double share = static_cast<double>(i) / 255.0;
+        values[i] = encoding == Encoding::srgb ? srgb_to_linear(share) : share;
     }
-    return table;
+    return values;
 }
 
 }  // namespace
@@ -58,7 +60,7 @@ void write_png(const std::filesystem::path& path, const Image& image)
     write_file(path, std::string_view{file.data(), size});
 }
 
-Image read_png(const std::filesystem::path& path)
+Image read_png(const std::filesystem::path& path, Encoding encoding)
 {
     const std::string file = read_file(path);
 
@@ -70,6 +72,11 @@ Image read_png(const std::filesystem::path& path)
         throw std::runtime_error(path.string() + ": unsupported image size");
     }
 
+    // Otherwise libpng puts the values of files with 16 bits per channel on the curve.
+    if (encoding == Encoding::linear) {
+        png.flags |= PNG_IMAGE_FLAG_16BIT_sRGB;
+    }
+
     png.format = PNG_FORMAT_RGB;
     std::vector<unsigned char> pixels(std::size_t{png.width} * png.height * 3);
     const png_color black{0, 0, 0};
@@ -77,13 +84,13 @@ Image read_png(const std::filesystem::path& path)
         png.fail(path);
     }
 
-    static const std::array<double, 256> byte_to_linear = make_byte_to_linear();
+    const std::array<double, 256> values = make_values(encoding);
     Image image(static_cast<int>(png.width), static_cast<int>(png.height));
     std::size_t offset = 0;
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x) {
-            image.at(x, y) = {byte_to_linear[pixels[offset]], byte_to_linear[pixels[offset + 1]],
-                              byte_to_linear[pixels[offset + 2]]};
+            image.at(x, y) = {values[pixels[offset]], values[pixels[offset + 1]],
+                              values[pixels[offset + 2]]};
             offset += 3;
         }
     }

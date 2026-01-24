@@ -1,7 +1,6 @@
 #include "io/image_file.h"
 
 #include "io/files.h"
-#include "io/png.h"
 #include "io/ppm.h"
 
 #include <stdexcept>
@@ -35,11 +34,11 @@ void write_image(const std::filesystem::path& path, const Image& image)
     }
 }
 
-Image read_image(const std::filesystem::path& path)
+Image read_image(const std::filesystem::path& path, Encoding encoding)
 {
     const std::string extension = lowercase_extension(path);
     if (extension == ".png") {
-        return read_png(path);
+        return read_png(path, encoding);
     }
     if (extension == ".ppm") {
         return read_ppm(path);

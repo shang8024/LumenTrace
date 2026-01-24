@@ -210,42 +210,13 @@ MUTATIONS = [
      'material.color_at(hit.hit.uv) * material.ambient'),
     ('ambient: material colour ignored', SHADING, AMBIENT,
      'Color{1.0, 1.0, 1.0} * material.ambient * scene.ambient_light'),
-    ('ambient: background ignored', INTEGRATOR,
-     '''        return scene.background;
-    }
-
-    return ambient_lighting''',
-     '''        return Color{};
-    }
-
-    return ambient_lighting'''),
-    ('ambient: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
-{
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
-{
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
-    ('phong: background ignored', INTEGRATOR,
-     '''        return scene.background;
-    }
-
-    return direct_lighting''',
-     '''        return Color{};
-    }
-
-    return direct_lighting'''),
-    ('phong: surfaces behind the ray are seen', INTEGRATOR,
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const
-{
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);''',
-     '''Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const
-{
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, -infinity, infinity);'''),
+    ('integrators: background ignored', INTEGRATOR, 'total + scene.background * share', 'total'),
+    ('integrators: surfaces behind the ray are seen', INTEGRATOR, 'double t_min = 0.0;',
+     'double t_min = -infinity;'),
     ('phong: the viewer is on the far side', INTEGRATOR,
-     'direct_lighting(scene, *hit, -ray.direction', 'direct_lighting(scene, *hit, ray.direction'),
+     'direct_lighting(scene, hit, -ray.direction', 'direct_lighting(scene, hit, ray.direction'),
     ('phong: number of light samples ignored', INTEGRATOR,
-     '*hit, -ray.direction, light_samples_', '*hit, -ray.direction, 16'),
+     '(scene, hit, -ray.direction, light_samples_', '(scene, hit, -ray.direction, 16'),
     ('phong: light samples option ignored', INTEGRATOR,
      'std::make_unique<PhongIntegrator>(options.light_samples)',
      'std::make_unique<PhongIntegrator>()'),
@@ -255,15 +226,6 @@ MUTATIONS = [
      '(options.max_depth, options.light_samples)', '(options.max_depth)'),
     ('integrators: any number of light samples accepted', INTEGRATOR,
      'if (samples_per_side(samples) == 0) {', 'if (false) {'),
-    ('whitted: background ignored', INTEGRATOR,
-     '''        return scene.background;
-    }
-
-    // A ray that hits''',
-     '''        return Color{};
-    }
-
-    // A ray that hits'''),
     ('whitted: the viewer is on the far side', INTEGRATOR,
      'direct_lighting(scene, scene_hit, -ray.direction',
      'direct_lighting(scene, scene_hit, ray.direction'),
@@ -289,11 +251,11 @@ MUTATIONS = [
      'const Vec3 normal = hit.normal;'),
     ('glass: colourless inside', INTEGRATOR, 'through_glass ? seen *', 'false ? seen *'),
     ('glass: colours what is in front of it', INTEGRATOR,
-     'material.transparency > 0.0 && !hit->hit.front_face', 'material.transparency > 0.0'),
+     'material.transparency > 0.0 && !hit.hit.front_face', 'material.transparency > 0.0'),
     ('glass: everything is coloured glass inside', INTEGRATOR,
-     'material.transparency > 0.0 && !hit->hit.front_face', '!hit->hit.front_face'),
+     'material.transparency > 0.0 && !hit.hit.front_face', '!hit.hit.front_face'),
     ('glass: takes as much colour whatever its thickness', INTEGRATOR,
-     'share_through(material.color, hit->hit.t)', 'share_through(material.color, 1.0)'),
+     'share_through(material.color, hit.hit.t)', 'share_through(material.color, 1.0)'),
     ('glass: light goes straight through', INTEGRATOR, 'seen_in(*refracted)',
      'seen_in(ray.direction)'),
     ('whitted: one bounce too many', INTEGRATOR, 'bounces_left == 0', 'bounces_left == -1'),
@@ -335,8 +297,8 @@ MUTATIONS = [
     ('shading: ambient light left out', SHADING, 'Color total = ambient_lighting(scene, hit);',
      'Color total;'),
 
-    ('shadow: nothing blocks a lamp', SHADING, 'if (lit.scene.occluded(',
-     'if (false && lit.scene.occluded('),
+    ('shadow: nothing blocks a lamp', SHADING, 'lit.scene.visibility(',
+     '1.0 + 0.0 * lit.scene.visibility('),
     ('shadow: things beyond the lamp block it', SHADING, '0.0, length(path)', '0.0, 1e300'),
     ('shadow: things below the surface block the lamp', SHADING, '0.0, length(path)',
      '-1e300, length(path)'),
@@ -503,12 +465,28 @@ MUTATIONS = [
         }'''),
 
     ('scene: something far away blocks a short ray', SCENE,
-     'object.shape->intersect(ray, t_min, t_max).has_value()',
-     'object.shape->intersect(ray, t_min, t_max + 1e9).has_value()'),
-    ('scene: something before the range blocks a ray', SCENE,
-     'object.shape->intersect(ray, t_min, t_max).has_value()',
-     'object.shape->intersect(ray, 0.0 * t_min, t_max).has_value()'),
-    ('scene: every object must block a ray', SCENE, 'std::any_of', 'std::all_of'),
+     'object.shape->intersect(ray, start, t_max)',
+     'object.shape->intersect(ray, start, t_max + 1e9)'),
+    ('scene: something before the range blocks a ray', SCENE, 'double start = t_min;',
+     'double start = 0.0 * t_min;'),
+
+    ('alpha map: ignored', MATERIAL, 'alpha_map ? std::clamp', 'false ? std::clamp'),
+    ('alpha map: green and not red', MATERIAL, 'alpha_map->at(uv).r', 'alpha_map->at(uv).g'),
+    ('alpha map: values above 1 accepted', MATERIAL, 'std::clamp(alpha_map->at(uv).r, 0.0, 1.0)',
+     'std::max(alpha_map->at(uv).r, 0.0)'),
+    ('alpha map: values below 0 accepted', MATERIAL, 'std::clamp(alpha_map->at(uv).r, 0.0, 1.0)',
+     'std::min(alpha_map->at(uv).r, 1.0)'),
+    ('alpha map: surfaces are seen in full', INTEGRATOR, '(share * alpha)', 'share'),
+    ('alpha map: surfaces ignore what is in front of them', INTEGRATOR, '(share * alpha)',
+     'alpha'),
+    ('alpha map: the last layer alone dims what is behind', INTEGRATOR, 'share *= 1.0 - alpha;',
+     'share = 1.0 - alpha;'),
+    ('alpha map: the background is seen in full', INTEGRATOR, 'scene.background * share',
+     'scene.background'),
+    ('alpha map: the last layer alone takes light', SCENE, 'share *= 1.0 - object',
+     'share = 1.0 - object'),
+    ('alpha map: light meets a shape once', SCENE, 'start = hit->t;', 'break;'),
+    ('alpha map: a little light counts in full', SHADING, ') * visibility;', ');'),
 
     ('texture: left out of ambient light', SHADING, AMBIENT,
      'material.color * material.ambient * scene.ambient_light'),
@@ -582,8 +560,12 @@ MUTATIONS = [
      'if (header.next_field().empty()) {'),
 
     ('png: linear bytes written', PNG, 'pixels = to_srgb8(image);', 'pixels = to_rgb8(image);'),
-    ('png: bytes read as linear', PNG, 'srgb_to_linear(static_cast<double>(i) / 255.0)',
-     'static_cast<double>(i) / 255.0'),
+    ('png: bytes always read as linear', PNG,
+     'encoding == Encoding::srgb ? srgb_to_linear(share) : share', 'share'),
+    ('png: bytes never read as linear', PNG,
+     'encoding == Encoding::srgb ? srgb_to_linear(share) : share', 'srgb_to_linear(share)'),
+    ('png: linear values with 16 bits put on the curve', PNG,
+     'png.flags |= PNG_IMAGE_FLAG_16BIT_sRGB;', ';'),
     ('png: red and blue swapped in what is read', PNG,
      '''    png.format = PNG_FORMAT_RGB;
     std::vector<unsigned char> pixels(''',
@@ -612,10 +594,11 @@ MUTATIONS = [
     ('image file: PNG rejected', IMAGE_FILE, 'extension == ".png" || ', ''),
     ('image file: PNG name gives a PPM file', IMAGE_FILE, 'write_png(path, image)',
      'write_ppm(path, image)'),
-    ('image file: PNG images cannot be read', IMAGE_FILE, 'return read_png(path);',
+    ('image file: PNG images cannot be read', IMAGE_FILE, 'return read_png(path, encoding);',
      'return read_ppm(path);'),
     ('image file: PPM images cannot be read', IMAGE_FILE, 'return read_ppm(path);',
      'return read_png(path);'),
+    ('image file: encoding ignored', IMAGE_FILE, 'read_png(path, encoding)', 'read_png(path)'),
     ('image file: any image is read as PPM', IMAGE_FILE,
      '''    if (extension == ".ppm") {
         return read''',
@@ -713,6 +696,11 @@ MUTATIONS = [
     ('scene file: texture ignored', SCENE_FILE,
      'material.texture = find_named(textures, "texture", *texture);',
      'static_cast<void>(find_named(textures, "texture", *texture));'),
+    ('scene file: alpha map ignored', SCENE_FILE, 'material.alpha_map = find_named', 'find_named'),
+    ('scene file: glass with holes accepted', SCENE_FILE,
+     'if (material.alpha_map && material.transparency > 0.0) {', 'if (false) {'),
+    ('scene file: encoding ignored', SCENE_FILE, 'encoding = Encoding::linear;', ';'),
+    ('scene file: any encoding accepted', SCENE_FILE, 'name->text() != "srgb"', 'false'),
     ('scene file: colours of a checkerboard swapped', SCENE_FILE,
      'colors[0].color(), colors[1].color()', 'colors[1].color(), colors[0].color()'),
     ('scene file: columns of a checkerboard ignored', SCENE_FILE,

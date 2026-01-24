@@ -1,5 +1,6 @@
 #include "support.h"
 
+#include "image/srgb.h"
 #include "io/png.h"
 #include "io/ppm.h"
 #include "io/scene_file.h"
@@ -79,10 +80,11 @@ std::string error_after(const std::string& old_text, const std::string& new_text
     return load_error(changed(old_text, new_text));
 }
 
-// The whole file with a texture, which covers the cylinder.
-std::string textured(const std::string& texture)
+// The whole file with a texture, which covers the cylinder. key is the one of its
+// material that names the texture.
+std::string textured(const std::string& texture, const std::string& key = "texture")
 {
-    std::string text = changed(R"("plain": {})", R"("plain": {"texture": "a"})");
+    std::string text = changed(R"("plain": {})", R"("plain": {")" + key + R"(": "a"})");
     return text.insert(text.find(R"("materials")"), R"("textures": {"a": )" + texture + "}, ");
 }
 
@@ -350,6 +352,40 @@ TEST_CASE("scene file: an image covers the objects that use it")
           "rg");
 }
 
+TEST_CASE("scene file: an image can hold values and not colours")
+{
+    Image gray(1, 1);
+    gray.at(0, 0) = {0.5, 0.5, 0.5};  // The byte on the sRGB curve is 188.
+    write_png(test::output_path("gray.png"), gray);
+    const auto value_with = [](const std::string& keys) {
+        const Scene scene =
+            load_text(textured(R"({"type": "image", "file": "gray.png")" + keys + "}"));
+        return scene.objects.at(1).material.texture->at({0.5, 0.5}).r;
+    };
+    CHECK_NEAR(value_with(""), srgb_to_linear(188 / 255.0), 1e-12);
+    CHECK_NEAR(value_with(R"(, "encoding": "srgb")"), srgb_to_linear(188 / 255.0), 1e-12);
+    CHECK_NEAR(value_with(R"(, "encoding": "linear")"), 188 / 255.0, 1e-12);
+}
+
+TEST_CASE("scene file: a material can have holes")
+{
+    const std::string board =
+        R"({"type": "checkerboard", "colors": [[1, 1, 1], [0.25, 0, 0]], "squares": [2, 1]})";
+    const Scene scene = load_text(textured(board, "alpha_map"));
+    const Material& holes = scene.objects.at(1).material;
+    CHECK(holes.texture == nullptr);
+    CHECK_NEAR(holes.alpha_at({0.2, 0.5}), 1.0, 0.0);
+    CHECK_NEAR(holes.alpha_at({0.7, 0.5}), 0.25, 0.0);
+    CHECK_NEAR(scene.objects.at(0).material.alpha_at({0.7, 0.5}), 1.0, 0.0);
+
+    CHECK(error_after(R"("plain": {})", R"("plain": {"alpha_map": "b"})") ==
+          "materials.plain.alpha_map: there is no texture 'b'");
+    std::string glass = textured(board, "alpha_map");
+    glass.replace(glass.find(R"("alpha_map")"), 0, R"("transparency": 0.5, )");
+    CHECK(load_error(glass) ==
+          "materials.plain: glass must not have holes, so use either alpha_map or transparency");
+}
+
 TEST_CASE("scene file: the name of an image starts from the scene file's folder")
 {
     std::filesystem::create_directories(test::output_path("folder"));
@@ -411,6 +447,8 @@ TEST_CASE("scene file: a texture with a mistake is reported with its place")
           "textures.a.repeat: expected 2 numbers");
     CHECK(image(R"("file": "texture.png", "repeat": [2, "2"])") ==
           "textures.a.repeat[1]: expected a number");
+    CHECK(image(R"("file": "texture.png", "encoding": "gamma")") ==
+          "textures.a.encoding: unknown encoding 'gamma'; expected srgb or linear");
     CHECK(image(R"("file": "texture.jpg")").ends_with("texture.jpg: unsupported image format"));
     for (const std::string file : {"no-such.png", "broken.png"}) {
         const std::string error = image(R"("file": ")" + file + "\"");

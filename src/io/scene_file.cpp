@@ -253,7 +253,7 @@ std::shared_ptr<const Texture> read_checkerboard(const Node& node)
 std::shared_ptr<const Texture> read_image_texture(const Node& node,
                                                   const std::filesystem::path& folder)
 {
-    node.allow_keys({"type", "file", "repeat"});
+    node.allow_keys({"type", "file", "repeat", "encoding"});
     double across = 1.0;
     double up = 1.0;
     if (const std::optional<Node> repeat = node.find("repeat")) {
@@ -262,12 +262,21 @@ std::shared_ptr<const Texture> read_image_texture(const Node& node,
         up = numbers[1].number();
     }
 
+    Encoding encoding = Encoding::srgb;
+    if (const std::optional<Node> name = node.find("encoding")) {
+        if (name->text() == "linear") {
+            encoding = Encoding::linear;
+        } else if (name->text() != "srgb") {
+            name->fail("unknown encoding '" + name->text() + "'; expected srgb or linear");
+        }
+    }
+
     const Node file = node.at("file");
     const std::string name = file.text();
     const std::u8string utf8_name(name.begin(), name.end());
     const std::filesystem::path path = folder / utf8_name;
     try {
-        return std::make_shared<ImageTexture>(read_image(path), across, up);
+        return std::make_shared<ImageTexture>(read_image(path, encoding), across, up);
     } catch (const std::runtime_error& error) {
         file.fail(error.what());
     }
@@ -287,14 +296,17 @@ std::shared_ptr<const Texture> read_texture(const Node& node, const std::filesys
 
 Material read_material(const Node& node, const Textures& textures)
 {
-    node.allow_keys({"color", "texture", "ambient", "diffuse", "specular", "shininess",
-                     "reflectivity", "transparency", "ior"});
+    node.allow_keys({"color", "texture", "alpha_map", "ambient", "diffuse", "specular",
+                     "shininess", "reflectivity", "transparency", "ior"});
     Material material;
     if (const std::optional<Node> color = node.find("color")) {
         material.color = color->color();
     }
     if (const std::optional<Node> texture = node.find("texture")) {
         material.texture = find_named(textures, "texture", *texture);
+    }
+    if (const std::optional<Node> alpha_map = node.find("alpha_map")) {
+        material.alpha_map = find_named(textures, "texture", *alpha_map);
     }
     if (const std::optional<Node> ambient = node.find("ambient")) {
         material.ambient = ambient->number_not_negative();
@@ -321,6 +333,9 @@ Material read_material(const Node& node, const Textures& textures)
     // Allow for the rounding of shares such as 0.7 and 0.3.
     if (material.reflectivity + material.transparency > 1.0 + 1e-9) {
         node.fail("reflectivity and transparency add up to more than 1");
+    }
+    if (material.alpha_map && material.transparency > 0.0) {
+        node.fail("glass must not have holes, so use either alpha_map or transparency");
     }
     return material;
 }

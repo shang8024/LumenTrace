@@ -32,7 +32,9 @@ Color light_from(const PointLight& light, const LitPoint& lit)
     // The shadow ray ends at the lamp, and does not go on to an object behind it.
     const Vec3 start = spawn_ray(lit.point, lit.normal, to_light).origin;
     const Vec3 path = light.position - start;
-    if (lit.scene.occluded({start, normalized(path)}, 0.0, length(path))) {
+    const double visibility =
+        lit.scene.visibility({start, normalized(path)}, 0.0, length(path));
+    if (visibility == 0.0) {
         return {};
     }
 
@@ -44,7 +46,7 @@ Color light_from(const PointLight& light, const LitPoint& lit)
     const double alignment = std::max(0.0, dot(mirrored, lit.to_viewer));
     const double specular = lit.material.specular * std::pow(alignment, lit.material.shininess);
 
-    return light.intensity * (diffuse + Color{specular, specular, specular});
+    return light.intensity * (diffuse + Color{specular, specular, specular}) * visibility;
 }
 
 // The same for an area light. Each of its samples is a small lamp.

@@ -23,6 +23,28 @@ int checked_light_samples(int samples)
     return samples;
 }
 
+// What a ray sees, if color_at(hit) is the colour of a surface. Where the surface has
+// a hole, the ray goes on to what is behind it.
+template <typename ColorAt>
+Color seen_along(const Scene& scene, const Ray& ray, ColorAt color_at)
+{
+    Color total;
+    double share = 1.0;  // Of what is still to come.
+    double t_min = 0.0;
+    while (const std::optional<SceneHit> hit = scene.closest_hit(ray, t_min, infinity)) {
+        const double alpha = hit->object->material.alpha_at(hit->hit.uv);
+        if (alpha > 0.0) {
+            total += color_at(*hit) * (share * alpha);
+        }
+        share *= 1.0 - alpha;
+        if (share == 0.0) {
+            return total;
+        }
+        t_min = hit->hit.t;
+    }
+    return total + scene.background * share;
+}
+
 // The share of light that gets through some thickness of glass, by Beer's law.
 Color share_through(Color glass, double thickness)
 {
@@ -34,23 +56,16 @@ Color share_through(Color glass, double thickness)
 
 Color AmbientIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
 {
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
-    if (!hit) {
-        return scene.background;
-    }
-
-    return ambient_lighting(scene, *hit);
+    return seen_along(scene, ray,
+                      [&](const SceneHit& hit) { return ambient_lighting(scene, hit); });
 }
 
 Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) const
 {
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
-    if (!hit) {
-        return scene.background;
-    }
-
-    const Vec3 normal = hit->hit.normal;
-    return {0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
+    return seen_along(scene, ray, [](const SceneHit& hit) {
+        const Vec3 normal = hit.hit.normal;
+        return Color{0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
+    });
 }
 
 PhongIntegrator::PhongIntegrator(int light_samples)
@@ -60,12 +75,9 @@ PhongIntegrator::PhongIntegrator(int light_samples)
 
 Color PhongIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const
 {
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
-    if (!hit) {
-        return scene.background;
-    }
-
-    return direct_lighting(scene, *hit, -ray.direction, light_samples_, sampler);
+    return seen_along(scene, ray, [&](const SceneHit& hit) {
+        return direct_lighting(scene, hit, -ray.direction, light_samples_, sampler);
+    });
 }
 
 WhittedIntegrator::WhittedIntegrator(int max_depth, int light_samples)
@@ -84,16 +96,13 @@ Color WhittedIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler& s
 Color WhittedIntegrator::trace(const Scene& scene, const Ray& ray, int bounces_left,
                                Sampler& sampler) const
 {
-    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, infinity);
-    if (!hit) {
-        return scene.background;
-    }
-
-    // A ray that hits glass from the inside has come through the glass.
-    const Color seen = trace_from(*hit, scene, ray, bounces_left, sampler);
-    const Material& material = hit->object->material;
-    const bool through_glass = material.transparency > 0.0 && !hit->hit.front_face;
-    return through_glass ? seen * share_through(material.color, hit->hit.t) : seen;
+    return seen_along(scene, ray, [&](const SceneHit& hit) {
+        // A ray that hits glass from the inside has come through the glass.
+        const Color seen = trace_from(hit, scene, ray, bounces_left, sampler);
+        const Material& material = hit.object->material;
+        const bool through_glass = material.transparency > 0.0 && !hit.hit.front_face;
+        return through_glass ? seen * share_through(material.color, hit.hit.t) : seen;
+    });
 }
 
 Color WhittedIntegrator::trace_from(const SceneHit& scene_hit, const Scene& scene, const Ray& ray,

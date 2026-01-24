@@ -50,6 +50,24 @@ std::string small_png()
     return {std::begin(bytes), std::end(bytes)};
 }
 
+// A PNG file of one pixel with 16 bits per channel: 0x8080, 0x3333 and 0xffff.
+std::string deep_png()
+{
+    const unsigned char bytes[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x10, 0x02, 0x00, 0x00, 0x00, 0xc0,
+        0xe7, 0x8f, 0x9d, 0x00, 0x00, 0x00, 0x0f, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x68,
+        0x68, 0x30, 0x36, 0xfe, 0xff, 0x1f, 0x00, 0x09, 0xe9, 0x03, 0x65, 0x3d, 0x3e, 0x1f, 0xec,
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+    return {std::begin(bytes), std::end(bytes)};
+}
+
+Image read_png_colors(const std::filesystem::path& path)
+{
+    return read_png(path);
+}
+
 }  // namespace
 
 TEST_CASE("image: both sides must be at least one pixel")
@@ -289,19 +307,31 @@ TEST_CASE("png: a file from another program is read as linear light")
     CHECK_COLOR(image.at(1, 1), 1, 1, 1);
 }
 
+TEST_CASE("png: a file can hold values that are not on the sRGB curve")
+{
+    const std::filesystem::path path = test::output_path("linear.png");
+    test::write_file(path, small_png());
+    CHECK_COLOR(read_png(path, Encoding::linear).at(1, 0), 0, 128 / 255.0, 0);
+    CHECK_COLOR(read_image(path, Encoding::linear).at(1, 0), 0, 128 / 255.0, 0);
+    CHECK_COLOR(read_image(path).at(1, 0), 0, srgb_to_linear(128 / 255.0), 0);
+
+    test::write_file(path, deep_png());
+    CHECK_COLOR(read_png(path, Encoding::linear).at(0, 0), 128 / 255.0, 51 / 255.0, 1);
+}
+
 TEST_CASE("png: files that are not whole PNG files are rejected")
 {
     const std::string whole = small_png();
-    CHECK(!is_rejected(read_png, "whole.png", whole));
+    CHECK(!is_rejected(read_png_colors, "whole.png", whole));
 
-    CHECK(is_rejected(read_png, "empty.png", ""));
-    CHECK(is_rejected(read_png, "text.png", "not an image"));
-    CHECK(is_rejected(read_png, "signature-only.png", whole.substr(0, 8)));
-    CHECK(is_rejected(read_png, "short.png", whole.substr(0, 60)));
+    CHECK(is_rejected(read_png_colors, "empty.png", ""));
+    CHECK(is_rejected(read_png_colors, "text.png", "not an image"));
+    CHECK(is_rejected(read_png_colors, "signature-only.png", whole.substr(0, 8)));
+    CHECK(is_rejected(read_png_colors, "short.png", whole.substr(0, 60)));
 
     std::string damaged = whole;
     damaged[50] ^= 1;  // In the pixel data, so its checksum is wrong.
-    CHECK(is_rejected(read_png, "damaged.png", damaged));
+    CHECK(is_rejected(read_png_colors, "damaged.png", damaged));
 }
 
 TEST_CASE("png: a file that cannot be opened is an error")
