@@ -37,7 +37,8 @@ struct Scene {
     // colours, and its back is black.
     void add_panel(const AreaLight& light);
 
-    // The nearest hit on any object with t_min < t < t_max.
+    // The nearest hit on any object with t_min < t < t_max. Its shading normal has been
+    // turned by the object's normal map.
     std::optional<SceneHit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 
     // The share of light that gets past everything that is hit with t_min < t < t_max.

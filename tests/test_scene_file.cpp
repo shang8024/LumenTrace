@@ -386,6 +386,18 @@ TEST_CASE("scene file: a material can have holes")
           "materials.plain: glass must not have holes, so use either alpha_map or transparency");
 }
 
+TEST_CASE("scene file: a material can have a normal map")
+{
+    const std::string board = R"({"type": "checkerboard", "squares": [1, 1],
+                                  "colors": [[0.8, 0.5, 0.9], [0, 0, 0]]})";
+    const Scene scene = load_text(textured(board, "normal_map"));
+    REQUIRE(scene.objects.at(1).material.normal_map != nullptr);
+    CHECK_COLOR(scene.objects.at(1).material.normal_map->at({0.5, 0.5}), 0.8, 0.5, 0.9);
+    CHECK(scene.objects.at(0).material.normal_map == nullptr);
+    CHECK(error_after(R"("plain": {})", R"("plain": {"normal_map": "b"})") ==
+          "materials.plain.normal_map: there is no texture 'b'");
+}
+
 TEST_CASE("scene file: the name of an image starts from the scene file's folder")
 {
     std::filesystem::create_directories(test::output_path("folder"));

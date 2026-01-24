@@ -3,6 +3,7 @@
 #include "geometry/sphere.h"
 #include "math/optics.h"
 #include "render/integrator.h"
+#include "scene/texture.h"
 
 #include <cmath>
 #include <memory>
@@ -89,6 +90,27 @@ TEST_CASE("shading normal: the ray arrives from the same side of it as of the su
         CHECK(dot(hit.shading_normal, leaning(40)) > 0.7);
         CHECK_NEAR(length(hit.shading_normal), 1.0, 1e-15);
     }
+}
+
+TEST_CASE("shading normal: a normal map turns it further")
+{
+    // By 20 degrees to where u grows, which is +x here.
+    const Vec3 in_map = leaning(20);
+    const Color color{0.5 * (in_map.x + 1.0), 0.5, 0.5 * (in_map.z + 1.0)};
+    const Material material{.normal_map = std::make_shared<Checkerboard>(color, Color{}, 1, 1)};
+    Scene scene;
+    scene.add(std::make_unique<SlantedPlane>(leaning(30)), material);
+    const std::optional<SceneHit> hit = scene.closest_hit(down, 0.0, 10.0);
+    REQUIRE(hit.has_value());
+    CHECK(nearly_equal(hit->hit.shading_normal, leaning(50), 1e-15));
+
+    // Not if it points to where u grows already.
+    Scene odd_scene;
+    odd_scene.add(std::make_unique<SlantedPlane>(Vec3{1, 0, 0}), material);
+    const std::optional<SceneHit> odd_hit =
+        odd_scene.closest_hit({9.0 * leaning(45), -leaning(45)}, 0.0, 10.0);
+    REQUIRE(odd_hit.has_value());
+    CHECK(nearly_equal(odd_hit->hit.shading_normal, {1, 0, 0}, 0.0));
 }
 
 TEST_CASE("shading normal: the normals integrator shows it")

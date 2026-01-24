@@ -39,6 +39,11 @@ struct Material {
     // picture, from 0 for a hole to 1 for a place that hides all that is behind it.
     std::shared_ptr<const Texture> alpha_map{};
 
+    // Where the surface seems to face at each place, if it is to look rough. Red, green
+    // and blue from 0 to 1 stand for -1 to 1 to where u grows, to where v grows and out
+    // of the surface. So (0.5, 0.5, 1) is straight out.
+    std::shared_ptr<const Texture> normal_map{};
+
     Color color_at(Uv uv) const { return texture ? color * texture->at(uv) : color; }
     Color emission_at(Uv uv) const { return texture ? emission * texture->at(uv) : emission; }
     double alpha_at(Uv uv) const

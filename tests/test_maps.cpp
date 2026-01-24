@@ -5,9 +5,13 @@
 #include "render/integrator.h"
 #include "scene/texture.h"
 
+#include <cmath>
 #include <memory>
+#include <numbers>
+#include <optional>
 
 using namespace lt;
+using test::nearly_equal;
 
 namespace {
 
@@ -23,6 +27,36 @@ std::shared_ptr<const Texture> even_alpha(double alpha)
 std::shared_ptr<const Texture> hole_on_the_right()
 {
     return std::make_shared<Checkerboard>(Color{1, 0, 0}, Color{0, 1, 1}, 2, 1);
+}
+
+// The colour that stands for a normal in a normal map.
+Color as_color(Vec3 normal)
+{
+    return {0.5 * (normal.x + 1.0), 0.5 * (normal.y + 1.0), 0.5 * (normal.z + 1.0)};
+}
+
+// A normal map that is the same everywhere.
+std::shared_ptr<const Texture> even_normal(Color color)
+{
+    return std::make_shared<Checkerboard>(color, Color{}, 1, 1);
+}
+
+// Where a ray meets a square that is placed by a transform and has a normal map.
+Hit hit_on_square(const std::shared_ptr<const Texture>& map, const Transform& placement,
+                  const Ray& ray)
+{
+    Scene scene;
+    scene.add(std::make_unique<Quad>(placement), Material{.normal_map = map});
+    const std::optional<SceneHit> hit = scene.closest_hit(ray, 0.0, 10.0);
+    REQUIRE(hit.has_value());
+    return hit->hit;
+}
+
+// The shading normal in the middle of such a square, seen from straight in front of it.
+Vec3 turned_normal(Color color, const Transform& placement = {})
+{
+    const Vec3 front = normalized(placement.normal_to_world({0, 0, 1}));
+    return hit_on_square(even_normal(color), placement, {3.0 * front, -front}).shading_normal;
 }
 
 // A square that lies flat, straight above the origin.
@@ -137,4 +171,89 @@ TEST_CASE("alpha map: each layer lets its share of the light through")
     scene.add(layer_at(6));
     CHECK_NEAR(scene.visibility(up, 0.0, 5.9), 0.375 * 0.25, 0.0);
     CHECK_NEAR(scene.visibility(up, 0.0, 9.0), 0.0, 0.0);
+}
+
+TEST_CASE("normal map: it turns the normal to where u and v grow")
+{
+    const Color right = as_color({0.6, 0, 0.8});
+    const Color up = as_color({0, 0.6, 0.8});
+    CHECK(nearly_equal(turned_normal(right), {0.6, 0, 0.8}, 1e-15));
+    CHECK(nearly_equal(turned_normal(up), {0, 0.6, 0.8}, 1e-15));
+    CHECK(nearly_equal(turned_normal(as_color({-0.6, 0, 0.8})), {-0.6, 0, 0.8}, 1e-15));
+    CHECK(nearly_equal(turned_normal({0.5, 0.5, 1}), {0, 0, 1}, 0.0));
+
+    // Facing +x, with +z on the left.
+    const Transform sideways = Transform::rotate_y(90);
+    CHECK(nearly_equal(turned_normal(right, sideways), {0.8, 0, -0.6}, 1e-15));
+    CHECK(nearly_equal(turned_normal(up, sideways), {0.8, 0.6, 0}, 1e-15));
+
+    const Transform mirrored = Transform::scale({-1, 1, 1});
+    CHECK(nearly_equal(turned_normal(right, mirrored), {-0.6, 0, 0.8}, 1e-15));
+    CHECK(nearly_equal(turned_normal(up, mirrored), {0, 0.6, 0.8}, 1e-15));
+
+    // A square that is wider than high, and one whose sides lean over.
+    for (const Transform& placement :
+         {Transform::scale({3, 1, 1}), Transform::from_axes({1, 0, 0}, {1, 1, 0}, {0, 0, 1})}) {
+        CHECK(nearly_equal(turned_normal(right, placement), {0.6, 0, 0.8}, 1e-15));
+        CHECK(nearly_equal(turned_normal(up, placement), {0, 0.6, 0.8}, 1e-15));
+    }
+}
+
+TEST_CASE("normal map: how long its normals are does not matter")
+{
+    CHECK(nearly_equal(turned_normal(as_color({0.3, 0, 0.4})), {0.6, 0, 0.8}, 1e-15));
+
+    // A value outside the range counts as the nearest one inside.
+    CHECK(nearly_equal(turned_normal({5, -2, 9}), normalized({1, -1, 1}), 1e-15));
+}
+
+TEST_CASE("normal map: a normal that does not point out of the surface is left out")
+{
+    for (const Vec3 wrong : {Vec3{0.6, 0, 0}, Vec3{0.6, 0, -0.8}, Vec3{0, 0, -1}, Vec3{}}) {
+        CHECK(nearly_equal(turned_normal(as_color(wrong)), {0, 0, 1}, 0.0));
+    }
+    CHECK(nearly_equal(turned_normal({0, 0, 0}), {0, 0, 1}, 0.0));
+}
+
+TEST_CASE("normal map: each place of the surface has its own normal")
+{
+    const auto map = std::make_shared<Checkerboard>(as_color({0.6, 0, 0.8}),
+                                                    as_color({0, 0.6, 0.8}), 2, 1);
+    const Hit left = hit_on_square(map, {}, {{-0.5, 0, 3}, {0, 0, -1}});
+    CHECK(nearly_equal(left.shading_normal, {0.6, 0, 0.8}, 1e-15));
+    const Hit right = hit_on_square(map, {}, {{0.5, 0, 3}, {0, 0, -1}});
+    CHECK(nearly_equal(right.shading_normal, {0, 0.6, 0.8}, 1e-15));
+}
+
+TEST_CASE("normal map: the surface itself stays as it is")
+{
+    const auto map = even_normal(as_color({0.6, 0, 0.8}));
+    for (const double side : {1.0, -1.0}) {
+        const Hit hit = hit_on_square(map, {}, {{0.5, 0, 3.0 * side}, {0, 0, -side}});
+        CHECK(nearly_equal(hit.shading_normal, {0.6, 0, 0.8}, 1e-15));
+        CHECK(nearly_equal(hit.normal, {0, 0, 1}, 0.0));
+        CHECK(hit.front_face == (side > 0.0));
+        CHECK(nearly_equal(hit.point, {0.5, 0, 0}, 0.0));
+    }
+
+    // A ray that would come from below the new normal. It still comes from the front.
+    const Vec3 from = normalized({-3, 0, 1});
+    const Hit hit = hit_on_square(map, {}, {3.0 * from, -from});
+    CHECK(hit.front_face);
+    CHECK(dot(hit.shading_normal, from) > 0.0);
+}
+
+TEST_CASE("normal map: a mirror shows things as if it leaned")
+{
+    // Toward +x by 20 degrees, so light that meets it head on turns by 40.
+    const auto leaning = [](double degrees) {
+        const double radians = degrees * std::numbers::pi / 180.0;
+        return Vec3{std::sin(radians), 0.0, std::cos(radians)};
+    };
+    Scene scene;
+    scene.add(std::make_unique<Quad>(Transform{}),
+              Material{.reflectivity = 1.0, .normal_map = even_normal(as_color(leaning(20)))});
+    scene.add(std::make_unique<Sphere>(5.0 * leaning(40), 0.1), Material{.color = {0, 1, 0}});
+    const Ray ray{{0, 0, 3}, {0, 0, -1}};
+    CHECK_COLOR(test::seen(WhittedIntegrator{1}, scene, ray), 0, 1, 0);
 }

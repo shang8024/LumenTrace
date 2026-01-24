@@ -296,8 +296,8 @@ std::shared_ptr<const Texture> read_texture(const Node& node, const std::filesys
 
 Material read_material(const Node& node, const Textures& textures)
 {
-    node.allow_keys({"color", "texture", "alpha_map", "ambient", "diffuse", "specular",
-                     "shininess", "reflectivity", "transparency", "ior"});
+    node.allow_keys({"color", "texture", "alpha_map", "normal_map", "ambient", "diffuse",
+                     "specular", "shininess", "reflectivity", "transparency", "ior"});
     Material material;
     if (const std::optional<Node> color = node.find("color")) {
         material.color = color->color();
@@ -307,6 +307,9 @@ Material read_material(const Node& node, const Textures& textures)
     }
     if (const std::optional<Node> alpha_map = node.find("alpha_map")) {
         material.alpha_map = find_named(textures, "texture", *alpha_map);
+    }
+    if (const std::optional<Node> normal_map = node.find("normal_map")) {
+        material.normal_map = find_named(textures, "texture", *normal_map);
     }
     if (const std::optional<Node> ambient = node.find("ambient")) {
         material.ambient = ambient->number_not_negative();

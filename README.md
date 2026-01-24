@@ -9,10 +9,9 @@ worked out by hand.
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
 lit by ambient light, by point lights with sharp shadows and by area
-lights with soft ones. They can be mirrors or glass, they can have holes,
-and images or checkerboards can cover them. The camera can blur what is out
-of focus.
-
+lights with soft ones. They can be mirrors or glass, and they can have
+holes. Images or checkerboards can cover them, and normal maps can make
+them look rough. The camera can blur what is out of focus.
 
 ## Build
 
@@ -182,8 +181,8 @@ each built-in scene, and more for the [pictures](#pictures).
 | --- | --- |
 | The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out. `lens_radius` (0) blurs what is closer or farther than `focus_distance`, which is the distance of `look_at` if left out. It takes several `--pixel-samples` to see it |
-| A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out. `encoding` says what a PNG file holds: colours on the sRGB curve with `srgb` (default), or values as they are with `linear` |
-| A material | `color` (white), `texture`, the name of one that filters the colour (none), `alpha_map`, the name of a texture whose red says how much of the surface there is at each place, from 0 for a hole to 1 (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
+| A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out. `encoding` says what a PNG file holds: colours on the sRGB curve with `srgb` (default), or values as they are with `linear`, for alpha maps and normal maps |
+| A material | `color` (white), `texture`, the name of one that filters the colour (none), `alpha_map`, the name of a texture whose red says how much of the surface there is at each place, from 0 for a hole to 1 (none), `normal_map`, the name of a texture that says where the surface seems to face at each place (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
 | A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
 
@@ -226,6 +225,8 @@ unnoticed. An error message gives the place in the file, such as
   back.
 - Layers that let part of the light through must dim what is behind them, and
   the light that falls through them, by the product of their shares.
+- A normal map must turn the normal of a surface to the side it says, however
+  the surface is placed.
 - Glass is compared with Snell's law and Fresnel's equations. A glass ball
   must bend light to its focus, and it must be invisible when everything
   around it has one colour, because no light may be lost.
@@ -249,7 +250,7 @@ ThreadSanitizer.
 `tools/mutation_check.py` checks the tests themselves. It puts one small
 bug at a time into a copy of the code, such as a flipped sign or an
 ignored camera setting, and reports any bug that no test notices. The
-tests catch all 447 bugs on its list.
+tests catch all 462 bugs on its list.
 
 ```sh
 python tools/mutation_check.py
@@ -292,6 +293,12 @@ folders above it in the table.
 - A normal is moved to world space with the inverse transpose of the
   transform. It always points out of the surface. `Hit::front_face` says
   which side the ray came from.
+- Light sees `Hit::shading_normal`, which a normal map turns away from the
+  true normal. The true one says which side a ray comes from and where the
+  next one starts.
+- In a normal map red, green and blue from 0 to 1 stand for -1 to 1 to where
+  `u` grows, to where `v` grows and out of the surface. So (0.5, 0.5, 1)
+  leaves the normal as it is.
 - Light does not fade with distance, and highlights take the colour of the
   light, as in the classic Phong model. An area light is many small point
   lights.
