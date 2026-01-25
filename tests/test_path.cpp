@@ -1,5 +1,6 @@
 #include "support.h"
 
+#include "core/optics.h"
 #include "render/integrator.h"
 #include "scene/shape.h"
 #include "scene/texture.h"
@@ -148,15 +149,106 @@ TEST_CASE("path: both sides of a flat shape scatter light")
     check_mean(estimate(integrator, scene, {{0, 0, -2}, {0, 0, 1}}), {0.25, 0.125, 0.5});
 }
 
-TEST_CASE("path: only the share of a surface that is neither mirror nor glass scatters light")
+TEST_CASE("path: chance decides which share of a surface a path meets")
 {
-    // A quarter is mirror and a quarter is glass, which send nothing back so far. Half
-    // of the light meets the rest, which scatters 0.8 of it.
+    // A quarter of the ball is mirror, and the rest scatters 0.8 of the light. In even
+    // light a mirror sends on all that meets it, so the ball is 1/4 + 3/4 * 0.8 bright.
     Scene scene;
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
-                     Material{.diffuse = 0.8, .reflectivity = 0.25, .transparency = 0.25});
-    check_mean(estimate(PathIntegrator{5}, scene, forward), {0.4, 0.4, 0.4});
+                     Material{.diffuse = 0.8, .reflectivity = 0.25});
+    for (const PathStrategy strategy : both_strategies) {
+        check_mean(estimate(PathIntegrator{5, strategy}, scene, forward), {0.85, 0.85, 0.85});
+    }
+}
+
+TEST_CASE("path: a mirror shows what is in front of it")
+{
+    // The viewer looks at a mirror, and a lamp behind the viewer faces it.
+    Scene scene;
+    scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0, -1})),
+                     Material{.reflectivity = 1.0});
+    scene.add_area_light(Transform::translate({0, 0, 1}) * Transform::rotate_y(180), {3, 2, 1});
+    CHECK_COLOR(test::seen(PathIntegrator{1}, scene, forward), 3, 2, 1);
+
+    // Going on from a mirror is a bounce.
+    CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 0, 0, 0);
+
+    // Half a mirror shows the lamp to half of the paths. The other half is black.
+    Scene dim;
+    dim.add_object(std::make_unique<Quad>(Transform::translate({0, 0, -1})),
+                   Material{.reflectivity = 0.5});
+    dim.add_area_light(Transform::translate({0, 0, 1}) * Transform::rotate_y(180), {3, 2, 1});
+    check_mean(estimate(PathIntegrator{5}, dim, forward), {1.5, 1.0, 0.5});
+}
+
+TEST_CASE("path: a clear glass ball cannot be seen when all around it looks the same")
+{
+    // Whatever the glass does not reflect it lets through, so no light is lost. A path
+    // may take any number of bounces inside the ball.
+    for (const double ior : {1.0, 1.5, 2.4}) {
+        Scene scene;
+        scene.background = {1.0, 0.5, 0.25};
+        scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+                         Material{.transparency = 1.0, .ior = ior});
+        for (double offset = 0.0; offset < 0.95; offset += 0.3) {
+            const Ray ray{{offset, 0, 0}, {0, 0, -1}};
+            const Estimate seen = estimate(PathIntegrator{1000000}, scene, ray, 2000);
+            check_mean(seen, {1.0, 0.5, 0.25});
+            CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+        }
+    }
+}
+
+TEST_CASE("path: glass reflects as many paths as Fresnel's equations say")
+{
+    // A pane of glass lies under a wide lamp, and beyond it is the dark. The viewer looks
+    // at it 80 degrees from straight down. Glass with an index of 1.5 reflects 0.388 of
+    // such light, and that share of the paths sees the lamp.
+    Scene scene;
+    scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                     Material{.transparency = 1.0, .ior = 1.5});
+    scene.add_area_light(
+        Transform::translate({0, 10, 0}) * Transform::rotate_x(90) * Transform::scale(1000.0),
+        {1, 1, 1});
+    const double angle = 80.0 * std::numbers::pi / 180.0;
+    const Ray ray{{-std::sin(angle), std::cos(angle), 0}, {std::sin(angle), -std::cos(angle), 0}};
+    const double reflected = fresnel_reflectance(std::cos(angle), 1.0 / 1.5);
+    CHECK_NEAR(reflected, 0.388, 0.0005);
+    check_mean(estimate(PathIntegrator{5}, scene, ray), {reflected, reflected, reflected});
+}
+
+TEST_CASE("path: light inside glass that meets the surface at a flat angle stays inside")
+{
+    // The same pane seen from below, 60 degrees from straight up. That is past the
+    // critical angle of 41.8 degrees, so every path is reflected and sees what is below.
+    Scene scene;
+    scene.background = {0.2, 0.4, 0.6};
+    scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                     Material{.transparency = 1.0, .ior = 1.5});
+    scene.add_area_light(
+        Transform::translate({0, 10, 0}) * Transform::rotate_x(90) * Transform::scale(1000.0),
+        {1, 1, 1});
+    const double angle = 60.0 * std::numbers::pi / 180.0;
+    const Ray ray{{-std::sin(angle), -std::cos(angle), 0}, {std::sin(angle), std::cos(angle), 0}};
+    const Estimate seen = estimate(PathIntegrator{5}, scene, ray, 2000);
+    check_mean(seen, {0.2, 0.4, 0.6});
+    CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+}
+
+TEST_CASE("path: glass dims the light that goes through it by its colour")
+{
+    // The glass leaves half of the red and a quarter of the blue after one unit. With an
+    // index of 1 it neither bends nor reflects light, so a path goes straight through
+    // the two units of the ball.
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+                     Material{.color = {0.5, 1.0, 0.25}, .transparency = 1.0, .ior = 1.0});
+    const Color seen = test::seen(PathIntegrator{5}, scene, forward);
+    CHECK_NEAR(seen.r, 0.25, 1e-6);
+    CHECK_NEAR(seen.g, 1.0, 1e-6);
+    CHECK_NEAR(seen.b, 0.0625, 1e-6);
 }
 
 TEST_CASE("path: each bounce in a closed room adds its share of the light")

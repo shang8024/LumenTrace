@@ -43,13 +43,6 @@ Color composite_along_ray(const Scene& scene, const Ray& ray, ColorAt color_at)
     return total + scene.background * share;
 }
 
-// The share of light that gets through some thickness of glass, by Beer's law.
-Color beer_transmittance(Color glass, double thickness)
-{
-    return {std::pow(glass.r, thickness), std::pow(glass.g, thickness),
-            std::pow(glass.b, thickness)};
-}
-
 // Light that reaches every surface equally, off a surface of some colour.
 Color ambient_lighting(const Scene& scene, const Material& material, Color surface_color)
 {

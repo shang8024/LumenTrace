@@ -92,9 +92,14 @@ private:
 //
 // Light comes from the fronts of surfaces that give it off and from the background,
 // which is all around the scene. Point lights do not shine yet, and ambient light is not
-// used: it stands in for the light that surfaces send each other. A surface scatters the
-// light that meets it evenly, in its colour (Material::diffuse); its mirror and glass
-// shares send nothing back yet. Where it has a hole, a path goes through.
+// used: it stands in for the light that surfaces send each other.
+//
+// Chance decides which share of a surface a path meets. Its mirror share
+// (Material::reflectivity) sends the path on as a mirror does. Its glass share
+// (Material::transparency) reflects it as often as Fresnel's equations say and lets it
+// through otherwise, and the glass dims the light by its colour. The rest scatters light
+// evenly, in the surface colour (Material::diffuse). Highlights are not there yet. Where
+// the surface has a hole, a path goes through.
 //
 // After three bounces chance ends a path, the sooner the less light it has left to bring
 // (Russian roulette). The paths that go on count for more, so the mean is the same as

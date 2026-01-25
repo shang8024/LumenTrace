@@ -51,4 +51,12 @@ inline double fresnel_reflectance(double cos_in, double ratio)
     return 0.5 * (across * across + along * along);
 }
 
+// The share of light that gets through some thickness of glass, by Beer's law. glass is
+// what is left of white light after one unit of it.
+inline Color beer_transmittance(Color glass, double thickness)
+{
+    return {std::pow(glass.r, thickness), std::pow(glass.g, thickness),
+            std::pow(glass.b, thickness)};
+}
+
 }  // namespace lt

@@ -82,11 +82,13 @@ see.
 surface after another, so surfaces light each other, which `whitted` leaves
 out. It is new and does less than `whitted` so far. Light comes from area
 lights and from the background, which it takes to be all around the scene
-like a sky. Surfaces scatter that light evenly, and it goes through the
-holes of an alpha map. Mirrors, glass, highlights and point lights are still
-to come, and ambient light is not used. It lights a scene by the laws of
-physics, which `whitted` does not, so one scene file is not equally bright
-with both. A picture is noisy unless `--pixel-samples` is high.
+like a sky. Surfaces scatter that light evenly, mirrors and glass send it
+on as in `whitted`, and it goes through the holes of an alpha map. Where a
+surface is in part mirror or glass, chance decides for each path which part
+it meets. Highlights and point lights are still to come, and ambient light
+is not used. It lights a scene by the laws of physics, which `whitted` does
+not, so one scene file is not equally bright with both. A picture is noisy
+unless `--pixel-samples` is high.
 
 After three bounces a path that has little light left to bring is ended by
 chance, and the paths that go on count for more, which keeps the picture as
@@ -270,7 +272,9 @@ A unit test checks one function.
   no limit to the bounces the light must add up to the sum of that series.
   The mean of 40,000 paths must be within four standard errors of the answer,
   with either strategy. In even light every path of the cosine strategy must
-  bring back the same.
+  bring back the same, and a mirror ball and a clear glass ball must send on
+  all the light that meets them. A pane of glass must reflect as many paths
+  as Fresnel's equations say.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and
