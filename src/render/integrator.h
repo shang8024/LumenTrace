@@ -1,8 +1,8 @@
 #pragma once
 
-#include "math/color.h"
-#include "math/ray.h"
-#include "sampling/sampler.h"
+#include "core/ray.h"
+#include "core/sampler.h"
+#include "core/vec.h"
 #include "scene/scene.h"
 
 #include <memory>
@@ -17,8 +17,7 @@ struct IntegratorOptions {
     // is shaded as if it were neither. Must not be negative.
     int max_depth = 5;
 
-    // From how many places on it an area light lights a point. Must be a square
-    // number.
+    // How many places on an area light light a point. Must be a square number.
     int light_samples = 16;
 };
 
@@ -28,9 +27,8 @@ class Integrator {
 public:
     virtual ~Integrator() = default;
 
-    // The light that reaches the ray's origin from the direction it looks in.
-    // sampler chooses what to sample, such as the places on an area light. Several
-    // threads can call this at a time.
+    // The light that arrives along the ray. sampler chooses what to sample, such as the
+    // places on an area light. Several threads can call this at a time.
     virtual Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const = 0;
 };
 
@@ -48,25 +46,11 @@ public:
     Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const override;
 };
 
-// Ambient light plus diffuse light and highlights from the scene's lamps. See
-// direct_lighting.
-class PhongIntegrator final : public Integrator {
-public:
-    // See IntegratorOptions.
-    explicit PhongIntegrator(int light_samples = IntegratorOptions{}.light_samples);
-
-    Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const override;
-
-private:
-    int light_samples_;
-};
-
-// Phong shading plus mirrors and glass, as in Whitted's ray tracer. A ray that
-// hits a mirror goes on to what the mirror shows. At a glass surface it splits in
-// two, one part reflected and one refracted.
+// Phong shading (see direct_lighting) plus mirrors and glass, as in Whitted's ray tracer.
+// A ray goes on from a mirror to what it shows, and splits into a reflected and a
+// refracted part at glass. A max_depth of 0 turns mirrors and glass off.
 class WhittedIntegrator final : public Integrator {
 public:
-    // See IntegratorOptions.
     explicit WhittedIntegrator(int max_depth,
                                int light_samples = IntegratorOptions{}.light_samples);
 
@@ -77,8 +61,8 @@ private:
     Color trace(const Scene& scene, const Ray& ray, int bounces_left, Sampler& sampler) const;
 
     // What it sees where it hits a surface.
-    Color trace_from(const SceneHit& scene_hit, const Scene& scene, const Ray& ray,
-                     int bounces_left, Sampler& sampler) const;
+    Color shade_hit(const Hit& hit, const Scene& scene, const Ray& ray, int bounces_left,
+                    Sampler& sampler) const;
 
     int max_depth_;
     int light_samples_;
@@ -90,5 +74,13 @@ std::span<const std::string_view> integrator_names();
 // Throws std::invalid_argument for a name that is not in integrator_names().
 std::unique_ptr<Integrator> make_integrator(std::string_view name,
                                             const IntegratorOptions& options = {});
+
+// The light that leaves a hit point toward the viewer, by the Phong model: ambient light,
+// what the surface gives off, and each lamp that nothing hides. The hit comes from
+// Scene::closest_hit, and to_viewer has unit length. The side the viewer sees is the side
+// that is lit. Every object that gives off light and whose shape can be sampled is an
+// area light, sampled at light_samples places (a square number) that sampler chooses.
+Color direct_lighting(const Scene& scene, const Hit& hit, Vec3 to_viewer, int light_samples,
+                      Sampler& sampler);
 
 }  // namespace lt

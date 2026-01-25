@@ -1,8 +1,7 @@
 #pragma once
 
-#include "math/ray.h"
-#include "math/vec3.h"
-#include "sampling/disc.h"
+#include "core/ray.h"
+#include "core/vec.h"
 
 namespace lt {
 
@@ -29,7 +28,7 @@ public:
     // x and y run from -1 to 1 across the image, +x to the right and +y up.
     // aspect is the image width divided by its height. The ray starts at a point of
     // the lens, which is given as if the lens had radius 1.
-    Ray ray_at(double x, double y, double aspect = 1.0, DiscPoint lens_point = {}) const;
+    Ray generate_ray(double x, double y, double aspect = 1.0, Vec2 lens_point = {}) const;
 
 private:
     Vec3 position_;

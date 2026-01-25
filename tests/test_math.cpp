@@ -1,9 +1,9 @@
 #include "support.h"
 
-#include "math/color.h"
-#include "math/ray.h"
-#include "math/transform.h"
-#include "math/vec3.h"
+#include "core/optics.h"
+#include "core/ray.h"
+#include "core/transform.h"
+#include "core/vec.h"
 
 #include <cmath>
 #include <limits>
@@ -50,17 +50,17 @@ TEST_CASE("vec3: a mirror turns back only the part along its normal")
 TEST_CASE("vec3: a direction is turned to one side of a surface if it goes to the other")
 {
     const Vec3 up{0, 1, 0};
-    CHECK(nearly_equal(turned_to_side({0.6, 0.8, 0}, up), {0.6, 0.8, 0}, 0.0));
-    CHECK(nearly_equal(turned_to_side({0.6, 1e-5, 0.8}, up), {0.6, 1e-5, 0.8}, 0.0));
+    CHECK(nearly_equal(clamp_to_hemisphere({0.6, 0.8, 0}, up), {0.6, 0.8, 0}, 0.0));
+    CHECK(nearly_equal(clamp_to_hemisphere({0.6, 1e-5, 0.8}, up), {0.6, 1e-5, 0.8}, 0.0));
 
     for (const Vec3 below : {Vec3{0.6, -0.8, 0}, Vec3{1, 0, 0}, Vec3{1, -1e-12, 0}}) {
-        const Vec3 turned = turned_to_side(below, up);
+        const Vec3 turned = clamp_to_hemisphere(below, up);
         CHECK_NEAR(length(turned), 1.0, 1e-15);
         CHECK(turned.y > 0.0);
         CHECK(turned.y < 0.01);
         CHECK(turned.x > 0.9);
     }
-    CHECK(turned_to_side({0, -1, 0}, up).y > 0.0);
+    CHECK(clamp_to_hemisphere({0, -1, 0}, up).y > 0.0);
 }
 
 TEST_CASE("color: light is filtered one channel at a time")
@@ -87,6 +87,17 @@ TEST_CASE("color: light from two sources adds up in each channel")
     CHECK_NEAR(sum.r, 2.25, 0.0);
     CHECK_NEAR(sum.g, 3.0, 0.0);
     CHECK_NEAR(sum.b, 4.375, 0.0);
+}
+
+TEST_CASE("color: r, g and b are other names for x, y and z")
+{
+    Color color{0.25, 0.5, 0.75};
+    CHECK(color.r == 0.25 && color.g == 0.5 && color.b == 0.75);
+
+    color.g = 1.0;
+    CHECK(color.y == 1.0);
+    color.z = 0.0;
+    CHECK(color.b == 0.0);
 }
 
 TEST_CASE("transform: the default is the identity")

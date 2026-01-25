@@ -17,7 +17,7 @@ double square_at(double place, int squares)
 
 // Two pixels side by side in a row or column that repeats, and how much of the
 // second to blend in.
-struct Neighbors {
+struct TexelPair {
     int first;
     int second;
     double share;
@@ -25,7 +25,7 @@ struct Neighbors {
 
 // The neighbours whose centres a place lies between. The place is in pixels from
 // the start of pixel 0, so the centre of pixel 0 is at 0.5.
-Neighbors neighbors_at(double place, int size)
+TexelPair texel_pair_at(double place, int size)
 {
     const double from_center = place - 0.5;
     const double before = std::floor(from_center);
@@ -46,7 +46,7 @@ bool is_repeat(double repeat)
 
 }  // namespace
 
-Checkerboard::Checkerboard(Color first, Color second, int columns, int rows)
+CheckerTexture::CheckerTexture(Color first, Color second, int columns, int rows)
     : first_(first), second_(second), columns_(columns), rows_(rows)
 {
     if (columns < 1 || rows < 1) {
@@ -54,9 +54,9 @@ Checkerboard::Checkerboard(Color first, Color second, int columns, int rows)
     }
 }
 
-Color Checkerboard::at(Uv uv) const
+Color CheckerTexture::sample(Vec2 uv) const
 {
-    const double steps = square_at(uv.u, columns_) + square_at(uv.v, rows_);
+    const double steps = square_at(uv.x, columns_) + square_at(uv.y, rows_);
     return std::fmod(steps, 2.0) == 0.0 ? first_ : second_;
 }
 
@@ -68,13 +68,13 @@ ImageTexture::ImageTexture(Image image, double repeat_across, double repeat_up)
     }
 }
 
-Color ImageTexture::at(Uv uv) const
+Color ImageTexture::sample(Vec2 uv) const
 {
-    // Rows go down from the top, and v goes up from the bottom.
-    const double x = uv.u * repeat_across_ * image_.width();
-    const double y = (1.0 - uv.v * repeat_up_) * image_.height();
-    const Neighbors column = neighbors_at(x, image_.width());
-    const Neighbors row = neighbors_at(y, image_.height());
+    // Rows go down from the top, and uv.y goes up from the bottom.
+    const double x = uv.x * repeat_across_ * image_.width();
+    const double y = (1.0 - uv.y * repeat_up_) * image_.height();
+    const TexelPair column = texel_pair_at(x, image_.width());
+    const TexelPair row = texel_pair_at(y, image_.height());
 
     const auto along_row = [&](int pixel_y) {
         return blend(image_.at(column.first, pixel_y), image_.at(column.second, pixel_y),

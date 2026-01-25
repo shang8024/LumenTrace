@@ -1,6 +1,6 @@
 #include "support.h"
 
-#include "math/optics.h"
+#include "core/optics.h"
 
 #include <cmath>
 #include <numbers>

@@ -1,24 +1,23 @@
 #pragma once
 
-#include "image/image.h"
-#include "io/png.h"
+#include "core/image.h"
 
 #include <filesystem>
 
 namespace lt {
 
-// Whether the end of the file name is one that the functions below know: .png
-// or .ppm, in any letter case.
-bool is_image_file(const std::filesystem::path& path);
+// What the bytes of a file stand for.
+enum class ColorEncoding {
+    srgb,    // Colours on the sRGB curve.
+    linear,  // Values as they are. A byte of 51 is 0.2.
+};
 
-// Write the kind of file that the file name asks for. PNG files are on the
-// sRGB curve, as viewers expect. PPM files are linear. Throws
-// std::runtime_error when the file cannot be written or is of another kind.
-void write_image(const std::filesystem::path& path, const Image& image);
+// Both throw std::runtime_error when the file cannot be used.
 
-// Read a file that the file name says is of one of these kinds. Throws
-// std::runtime_error when the file cannot be read. encoding is for PNG files. PPM
-// files are always linear.
-Image read_image(const std::filesystem::path& path, Encoding encoding = Encoding::srgb);
+// Writes 8 bits per channel on the sRGB curve.
+void write_png(const std::filesystem::path& path, const Image& image);
+
+// Reads any kind of PNG file. Transparent parts are blended with black.
+Image read_png(const std::filesystem::path& path, ColorEncoding encoding = ColorEncoding::srgb);
 
 }  // namespace lt

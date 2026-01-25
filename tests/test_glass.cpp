@@ -1,10 +1,8 @@
 #include "support.h"
 
-#include "geometry/cylinder.h"
-#include "geometry/quad.h"
-#include "geometry/sphere.h"
-#include "math/optics.h"
+#include "core/optics.h"
 #include "render/integrator.h"
+#include "scene/shape.h"
 
 #include <cmath>
 #include <memory>
@@ -19,7 +17,7 @@ const Ray forward{{0, 0, 0}, {0, 0, -1}};
 Scene clear_ball(double ior)
 {
     Scene scene;
-    scene.add(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
               Material{.ambient = 0.0, .transparency = 1.0, .ior = ior});
     return scene;
 }
@@ -33,9 +31,9 @@ TEST_CASE("glass: a surface is in part itself, in part a mirror and in part a wi
     // 0.48 gets past. A red square is behind the ball, and all around is blue.
     Scene scene;
     scene.background = {0, 0, 1};
-    scene.add(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
               Material{.reflectivity = 0.25, .transparency = 0.5});
-    scene.add(std::make_unique<Quad>(Transform::translate({0, 0, -6})),
+    scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0, -6})),
               Material{.color = {1, 0, 0}});
 
     // The ball's far side, seen from inside, reflects the white of its near side.
@@ -71,7 +69,8 @@ TEST_CASE("glass: a ball bends light toward its focus")
     // green ball waits.
     const auto green_seen = [](double ior, Vec3 from) {
         Scene scene = clear_ball(ior);
-        scene.add(std::make_unique<Sphere>(Vec3{0, 0, -4.5}, 0.003), Material{.color = {0, 1, 0}});
+        scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -4.5}, 0.003),
+                         Material{.color = {0, 1, 0}});
         return test::seen(WhittedIntegrator{2}, scene, {from, {0, 0, -1}}).g;
     };
     for (const Vec3 from : {Vec3{0.05, 0, 0}, Vec3{-0.05, 0, 0}, Vec3{0, 0.05, 0}}) {
@@ -88,7 +87,7 @@ TEST_CASE("glass: light inside glass meets its surface from the other side")
     // top from below. All around is red.
     Scene scene;
     scene.background = {1, 0, 0};
-    scene.add(std::make_unique<Cylinder>(Transform::scale({10, 1, 10})),
+    scene.add_object(std::make_unique<Cylinder>(Transform::scale({10, 1, 10})),
               Material{.transparency = 1.0});
     const auto seen_at = [&](double sine) {
         const Vec3 direction{sine, std::sqrt(1.0 - sine * sine), 0.0};
@@ -114,7 +113,7 @@ TEST_CASE("glass: the longer light goes through coloured glass, the more colour 
 
     Scene scene;
     scene.background = {1, 1, 1};
-    scene.add(std::make_unique<Sphere>(Vec3{0, 0, -3}, 2.0),
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 2.0),
               Material{.color = {0.5, 0.9, 1.0}, .ambient = 0.0, .transparency = 1.0});
 
     // A ray that passes a ball's centre at a distance d goes 2 sqrt(r^2 - (d / n)^2)
@@ -139,7 +138,7 @@ TEST_CASE("glass: the colour of a surface that is not glass is on its outside al
 {
     // Inside a ball that is half a mirror.
     Scene scene;
-    scene.add(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0),
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, 0}, 1.0),
               Material{.color = {0.5, 0.9, 1.0}, .reflectivity = 0.5});
     CHECK_COLOR(test::seen(WhittedIntegrator{3}, scene, forward), 0.5, 0.9, 1.0);
 }

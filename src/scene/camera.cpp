@@ -46,12 +46,12 @@ Camera::Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees
     lens_up_ = upward * lens.radius;
 }
 
-Ray Camera::ray_at(double x, double y, double aspect, DiscPoint lens_point) const
+Ray Camera::generate_ray(double x, double y, double aspect, Vec2 lens_point) const
 {
     // Rays from all over the lens meet in the plane that is sharp.
-    const Vec3 from_centre = forward_ + image_right_ * (x * aspect) + image_up_ * y;
+    const Vec3 from_center = forward_ + image_right_ * (x * aspect) + image_up_ * y;
     const Vec3 offset = lens_right_ * lens_point.x + lens_up_ * lens_point.y;
-    return {position_ + offset, normalized(from_centre - offset * (1.0 / focus_distance_))};
+    return {position_ + offset, normalized(from_center - offset * (1.0 / focus_distance_))};
 }
 
 }  // namespace lt

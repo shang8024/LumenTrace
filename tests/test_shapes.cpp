@@ -1,11 +1,9 @@
 #include "support.h"
 
-#include "geometry/cylinder.h"
-#include "geometry/quad.h"
-#include "geometry/sphere.h"
-#include "math/ray.h"
-#include "math/transform.h"
+#include "core/ray.h"
+#include "core/transform.h"
 #include "scene/scene.h"
+#include "scene/shape.h"
 
 #include <cmath>
 #include <memory>
@@ -58,13 +56,13 @@ struct Departures {
 // Find points on a shape by shooting rays at it from all around. Send a ray
 // from each point away from the surface, on the side its normal points to. No
 // shape here bends toward that side, so a hit is always a mistake.
-Departures leave_surface(const Shape& shape, const Transform& placement, int count)
+Departures leave_surface(const Shape& shape, const Transform& object_to_world, int count)
 {
     Random random;
     Departures result;
     for (int i = 0; i < count; ++i) {
-        const Vec3 eye = placement.point_to_world(5.0 * random.unit_vector());
-        const Vec3 target = placement.point_to_world(random.unit_vector());
+        const Vec3 eye = object_to_world.point_to_world(5.0 * random.unit_vector());
+        const Vec3 target = object_to_world.point_to_world(random.unit_vector());
         const Ray ray{eye, normalized(target - eye)};
         const std::optional<Hit> hit = shape.intersect(ray, 0.0, test::infinity);
         if (!hit) {
@@ -73,29 +71,29 @@ Departures leave_surface(const Shape& shape, const Transform& placement, int cou
 
         const Vec3 any_direction = random.unit_vector();
         const Vec3 direction =
-            dot(any_direction, hit->normal) < 0.0 ? -any_direction : any_direction;
-        const Ray leaving = spawn_ray(hit->point, hit->normal, direction);
+            dot(any_direction, hit->geometric_normal) < 0.0 ? -any_direction : any_direction;
+        const Ray leaving = spawn_ray(hit->point, hit->geometric_normal, direction);
         result.rays += 1;
         result.self_hits += shape.intersect(leaving, 0.0, test::infinity) ? 1 : 0;
     }
     return result;
 }
 
-void expect_uv(Uv actual, Uv expected, const char* file, int line)
+void expect_uv(Vec2 actual, Vec2 expected, const char* file, int line)
 {
-    if (!(std::abs(actual.u - expected.u) < 1e-12 && std::abs(actual.v - expected.v) < 1e-12)) {
+    if (!(std::abs(actual.x - expected.x) < 1e-12 && std::abs(actual.y - expected.y) < 1e-12)) {
         std::ostringstream message;
-        message << "uv is (" << actual.u << ", " << actual.v << "), expected (" << expected.u
-                << ", " << expected.v << ")";
+        message << "uv is (" << actual.x << ", " << actual.y << "), expected (" << expected.x
+                << ", " << expected.y << ")";
         check::fail(file, line, message.str());
     }
 }
 
 // The uv at a hit must be the two values given after it.
-#define CHECK_UV(uv, ...) expect_uv((uv), Uv{__VA_ARGS__}, __FILE__, __LINE__)
+#define CHECK_UV(uv, ...) expect_uv((uv), Vec2{__VA_ARGS__}, __FILE__, __LINE__)
 
 // Where a ray that is certain to hit a shape does so.
-Uv uv_hit(const Shape& shape, const Ray& ray)
+Vec2 uv_hit(const Shape& shape, const Ray& ray)
 {
     const std::optional<Hit> hit = shape.intersect(ray, 0.0, 100.0);
     REQUIRE(hit.has_value());
@@ -103,12 +101,12 @@ Uv uv_hit(const Shape& shape, const Ray& ray)
 }
 
 // How much u and v grow on a small step along a surface, for each unit of the way.
-Uv growth_along(const Shape& shape, const Hit& hit, Vec3 direction)
+Vec2 growth_along(const Shape& shape, const Hit& hit, Vec3 direction)
 {
     const double step = 1e-6;
-    const Vec3 above = hit.point + step * normalized(direction) + hit.normal;
-    const Uv uv = uv_hit(shape, {above, -hit.normal});
-    return {(uv.u - hit.uv.u) / step, (uv.v - hit.uv.v) / step};
+    const Vec3 above = hit.point + step * normalized(direction) + hit.geometric_normal;
+    const Vec2 uv = uv_hit(shape, {above, -hit.geometric_normal});
+    return {(uv.x - hit.uv.x) / step, (uv.y - hit.uv.y) / step};
 }
 
 // The direction in which function grows fastest at a point, by central
@@ -129,10 +127,11 @@ Scene sphere_before_quad(bool sphere_first)
 {
     Scene scene;
     const auto add_sphere = [&] {
-        scene.add(std::make_unique<Sphere>(Vec3{0, 0, 3}, 1.0), Material{.color = {1, 0, 0}});
+        scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, 3}, 1.0),
+                         Material{.color = {1, 0, 0}});
     };
     const auto add_quad = [&] {
-        scene.add(std::make_unique<Quad>(Transform::translate({0, 0, 5})));
+        scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0, 5})));
     };
 
     if (sphere_first) {
@@ -154,7 +153,7 @@ TEST_CASE("sphere: a ray from outside hits the near side")
     REQUIRE(hit.has_value());
     CHECK_NEAR(hit->t, 2.0, 1e-12);
     CHECK(nearly_equal(hit->point, {0, 0, 2}, 1e-12));
-    CHECK(nearly_equal(hit->normal, {0, 0, -1}, 1e-12));
+    CHECK(nearly_equal(hit->geometric_normal, {0, 0, -1}, 1e-12));
     CHECK(hit->front_face);
 }
 
@@ -173,7 +172,7 @@ TEST_CASE("sphere: a ray from inside leaves through the far side")
     const std::optional<Hit> hit = sphere.intersect({{0, 0, 3}, {0, 0, 1}}, 0.0, 10.0);
     REQUIRE(hit.has_value());
     CHECK_NEAR(hit->t, 1.0, 1e-12);
-    CHECK(nearly_equal(hit->normal, {0, 0, 1}, 1e-12));  // Still pointing out.
+    CHECK(nearly_equal(hit->geometric_normal, {0, 0, 1}, 1e-12));  // Still pointing out.
     CHECK(!hit->front_face);
 }
 
@@ -197,14 +196,14 @@ TEST_CASE("sphere: shear and mirroring keep hits and misses right")
 
 TEST_CASE("sphere: normals of a sheared ellipsoid follow the surface")
 {
-    const Transform placement =
+    const Transform object_to_world =
         Transform::from_axes({1.3, 0.75, 0}, {-0.3, 0.52, 0.4}, {0.2, 0, 1}, {-0.7, -0.1, 4.2});
-    const Sphere ellipsoid(placement);
+    const Sphere ellipsoid(object_to_world);
 
     // The surface is where this function is zero. Its gradient points out of
     // the surface, and is found here without using the code under test.
     const auto surface = [&](Vec3 point) {
-        const Vec3 local = placement.point_to_local(point);
+        const Vec3 local = object_to_world.point_to_local(point);
         return dot(local, local) - 1.0;
     };
 
@@ -215,8 +214,8 @@ TEST_CASE("sphere: normals of a sheared ellipsoid follow the surface")
             ellipsoid.intersect({{0, 0, 0}, normalized(target)}, 0.0, 100.0);
         REQUIRE(hit.has_value());
         CHECK_NEAR(surface(hit->point), 0.0, 1e-9);
-        CHECK_NEAR(length(hit->normal), 1.0, 1e-12);
-        CHECK(nearly_equal(hit->normal, normalized(gradient(surface, hit->point)), 1e-6));
+        CHECK_NEAR(length(hit->geometric_normal), 1.0, 1e-12);
+        CHECK(nearly_equal(hit->geometric_normal, normalized(gradient(surface, hit->point)), 1e-6));
         CHECK(hit->front_face);
     }
 }
@@ -248,9 +247,9 @@ TEST_CASE("quad: the front is the +z side and the normal never flips")
     const std::optional<Hit> from_back = quad.intersect({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
     REQUIRE(from_front.has_value());
     REQUIRE(from_back.has_value());
-    CHECK(nearly_equal(from_front->normal, {0, 0, 1}, 0.0));
+    CHECK(nearly_equal(from_front->geometric_normal, {0, 0, 1}, 0.0));
     CHECK(from_front->front_face);
-    CHECK(nearly_equal(from_back->normal, {0, 0, 1}, 0.0));
+    CHECK(nearly_equal(from_back->geometric_normal, {0, 0, 1}, 0.0));
     CHECK(!from_back->front_face);
 }
 
@@ -261,7 +260,7 @@ TEST_CASE("quad: a sheared quad keeps the normal of its plane")
     const std::optional<Hit> hit = quad.intersect({{0.25, 0.25, 3}, {0, 0, -1}}, 0.0, 10.0);
     REQUIRE(hit.has_value());
     CHECK(nearly_equal(hit->point, {0.25, 0.25, 0}, 1e-15));
-    CHECK(nearly_equal(hit->normal, {0, 0, 1}, 1e-15));
+    CHECK(nearly_equal(hit->geometric_normal, {0, 0, 1}, 1e-15));
 }
 
 TEST_CASE("cylinder: a ray from outside hits the wall or a cap")
@@ -271,19 +270,19 @@ TEST_CASE("cylinder: a ray from outside hits the wall or a cap")
     const std::optional<Hit> wall = cylinder.intersect({{0, 0.5, 5}, {0, 0, -1}}, 0.0, 10.0);
     REQUIRE(wall.has_value());
     CHECK_NEAR(wall->t, 4.0, 1e-12);
-    CHECK(nearly_equal(wall->normal, {0, 0, 1}, 1e-12));
+    CHECK(nearly_equal(wall->geometric_normal, {0, 0, 1}, 1e-12));
     CHECK(wall->front_face);
 
     const std::optional<Hit> top = cylinder.intersect({{0.3, 5, 0.2}, {0, -1, 0}}, 0.0, 10.0);
     REQUIRE(top.has_value());
     CHECK_NEAR(top->t, 4.0, 1e-12);
-    CHECK(nearly_equal(top->normal, {0, 1, 0}, 0.0));
+    CHECK(nearly_equal(top->geometric_normal, {0, 1, 0}, 0.0));
     CHECK(top->front_face);
 
     const std::optional<Hit> bottom = cylinder.intersect({{0.3, -5, 0.2}, {0, 1, 0}}, 0.0, 10.0);
     REQUIRE(bottom.has_value());
     CHECK_NEAR(bottom->t, 4.0, 1e-12);
-    CHECK(nearly_equal(bottom->normal, {0, -1, 0}, 0.0));
+    CHECK(nearly_equal(bottom->geometric_normal, {0, -1, 0}, 0.0));
     CHECK(bottom->front_face);
 }
 
@@ -306,7 +305,7 @@ TEST_CASE("cylinder: a ray from inside leaves through the wall or a cap")
         const std::optional<Hit> hit = cylinder.intersect({{0, 0, 0}, exit.direction}, 0.0, 10.0);
         REQUIRE(hit.has_value());
         CHECK_NEAR(hit->t, exit.t, 1e-12);
-        CHECK(nearly_equal(hit->normal, exit.normal, 1e-12));
+        CHECK(nearly_equal(hit->geometric_normal, exit.normal, 1e-12));
         CHECK(!hit->front_face);
     }
 }
@@ -344,13 +343,13 @@ TEST_CASE("cylinder: a hit on the rim belongs to the wall")
     const std::optional<Hit> into = cylinder.intersect({{-3, 3, 0}, {1, -1, 0}}, 0.0, 10.0);
     REQUIRE(into.has_value());
     CHECK_NEAR(into->t, 2.0, 1e-12);
-    CHECK(nearly_equal(into->normal, {-1, 0, 0}, 1e-12));
+    CHECK(nearly_equal(into->geometric_normal, {-1, 0, 0}, 1e-12));
     CHECK(into->front_face);
 
     const std::optional<Hit> out = cylinder.intersect({{0, 0, 0}, {1, 1, 0}}, 0.0, 10.0);
     REQUIRE(out.has_value());
     CHECK_NEAR(out->t, 1.0, 1e-12);
-    CHECK(nearly_equal(out->normal, {1, 0, 0}, 1e-12));
+    CHECK(nearly_equal(out->geometric_normal, {1, 0, 0}, 1e-12));
     CHECK(!out->front_face);
 
     // Level with the top, and down along the wall.
@@ -380,18 +379,19 @@ TEST_CASE("cylinder: no ray slips in between the wall and a cap")
 
 TEST_CASE("cylinder: normals follow the surface through rotation and uneven scale")
 {
-    const Transform placement = Transform::translate({0.4, -0.3, -6}) * Transform::rotate_z(25) *
-                                Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6});
-    const Cylinder cylinder(placement);
+    const Transform object_to_world = Transform::translate({0.4, -0.3, -6}) *
+                                      Transform::rotate_z(25) * Transform::rotate_x(40) *
+                                      Transform::scale({1.5, 0.8, 0.6});
+    const Cylinder cylinder(object_to_world);
 
     // Each part of the surface is where one function is zero. The gradient of
     // that function is the normal, found without using the code under test.
     const auto wall = [&](Vec3 point) {
-        const Vec3 local = placement.point_to_local(point);
+        const Vec3 local = object_to_world.point_to_local(point);
         return local.x * local.x + local.z * local.z - 1.0;
     };
     const auto caps = [&](Vec3 point) {
-        const double y = placement.point_to_local(point).y;
+        const double y = object_to_world.point_to_local(point).y;
         return y * y - 1.0;
     };
 
@@ -399,7 +399,7 @@ TEST_CASE("cylinder: normals follow the surface through rotation and uneven scal
     int cap_hits = 0;
     for (const Vec3 local_target : {Vec3{0, 0, 0}, Vec3{0.6, 0.9, 0.3}, Vec3{-0.7, 0.8, -0.2},
                                     Vec3{0.2, -0.6, 0.9}, Vec3{-0.4, 0.95, 0.5}}) {
-        const Vec3 target = placement.point_to_world(local_target);
+        const Vec3 target = object_to_world.point_to_world(local_target);
         const std::optional<Hit> hit =
             cylinder.intersect({{0, 0, 0}, normalized(target)}, 0.0, 100.0);
         REQUIRE(hit.has_value());
@@ -410,7 +410,7 @@ TEST_CASE("cylinder: normals follow the surface through rotation and uneven scal
         (on_wall ? wall_hits : cap_hits) += 1;
         CHECK_NEAR(on_wall ? wall(hit->point) : caps(hit->point), 0.0, 1e-9);
         const Vec3 expected = on_wall ? gradient(wall, hit->point) : gradient(caps, hit->point);
-        CHECK(nearly_equal(hit->normal, normalized(expected), 1e-6));
+        CHECK(nearly_equal(hit->geometric_normal, normalized(expected), 1e-6));
     }
     CHECK(wall_hits > 0);
     CHECK(cap_hits > 0);
@@ -428,12 +428,12 @@ TEST_CASE("uv: a picture goes around a sphere from pole to pole")
     CHECK_UV(toward({0, 1, 1}), 0.5, 0.75);                   // 45 degrees north.
     CHECK_UV(toward({0, -1, root3}), 0.5, 1.0 / 3.0);         // 30 degrees south.
     CHECK_UV(toward({root3, 2, 1}), 0.5 + 1.0 / 6.0, 0.75);   // 60 degrees east.
-    CHECK_NEAR(toward({0, 1, 0}).v, 1.0, 1e-12);
-    CHECK_NEAR(toward({0, -1, 0}).v, 0.0, 1e-12);
+    CHECK_NEAR(toward({0, 1, 0}).y, 1.0, 1e-12);
+    CHECK_NEAR(toward({0, -1, 0}).y, 0.0, 1e-12);
 
     // The picture's edges meet at -z.
-    CHECK(toward({-1e-6, 0, -1}).u < 1e-6);
-    CHECK(toward({1e-6, 0, -1}).u > 1.0 - 1e-6);
+    CHECK(toward({-1e-6, 0, -1}).x < 1e-6);
+    CHECK(toward({1e-6, 0, -1}).x > 1.0 - 1e-6);
 
     // It makes no difference that the ray comes from outside.
     CHECK_UV(uv_hit(sphere, {{5, 0, 5}, {-1, 0, -1}}), 0.625, 0.5);
@@ -471,20 +471,21 @@ TEST_CASE("uv: a picture goes around a cylinder's wall and covers each cap")
 
 TEST_CASE("uv: a transform takes the picture along")
 {
-    const Transform placement = Transform::translate({0.4, -0.3, -6}) * Transform::rotate_z(25) *
-                                Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6});
+    const Transform object_to_world = Transform::translate({0.4, -0.3, -6}) *
+                                      Transform::rotate_z(25) * Transform::rotate_x(40) *
+                                      Transform::scale({1.5, 0.8, 0.6});
     const auto expect_same = [&](const Shape& plain, const Shape& placed) {
         for (const Vec3 target : {Vec3{0.1, 0.2, 0.3}, Vec3{-0.4, 0.3, 0.1}, Vec3{0.2, -0.5, 0}}) {
             const Vec3 eye{1, 2, 5};
-            const Vec3 world_eye = placement.point_to_world(eye);
-            const Vec3 world_target = placement.point_to_world(target);
-            const Uv expected = uv_hit(plain, {eye, target - eye});
-            CHECK_UV(uv_hit(placed, {world_eye, world_target - world_eye}), expected.u, expected.v);
+            const Vec3 world_eye = object_to_world.point_to_world(eye);
+            const Vec3 world_target = object_to_world.point_to_world(target);
+            const Vec2 expected = uv_hit(plain, {eye, target - eye});
+            CHECK_UV(uv_hit(placed, {world_eye, world_target - world_eye}), expected.x, expected.y);
         }
     };
-    expect_same(Sphere(Transform{}), Sphere(placement));
-    expect_same(Cylinder(Transform{}), Cylinder(placement));
-    expect_same(Quad(Transform{}), Quad(placement));
+    expect_same(Sphere(Transform{}), Sphere(object_to_world));
+    expect_same(Cylinder(Transform{}), Cylinder(object_to_world));
+    expect_same(Quad(Transform{}), Quad(object_to_world));
 }
 
 TEST_CASE("uv: a picture is not mirrored when seen from outside")
@@ -516,15 +517,16 @@ TEST_CASE("uv: a picture is not mirrored when seen from outside")
 
             // Leave out the rim of a cylinder, and the line where a picture's
             // edges meet.
-            const Uv across{beside->uv.u - here->uv.u, beside->uv.v - here->uv.v};
-            const Uv upward{above->uv.u - here->uv.u, above->uv.v - here->uv.v};
-            if (dot(here->normal, beside->normal) < 0.9 || dot(here->normal, above->normal) < 0.9 ||
-                std::abs(across.u) > 0.5 || std::abs(upward.u) > 0.5) {
+            const Vec2 across{beside->uv.x - here->uv.x, beside->uv.y - here->uv.y};
+            const Vec2 upward{above->uv.x - here->uv.x, above->uv.y - here->uv.y};
+            if (dot(here->geometric_normal, beside->geometric_normal) < 0.9 ||
+                dot(here->geometric_normal, above->geometric_normal) < 0.9 ||
+                std::abs(across.x) > 0.5 || std::abs(upward.x) > 0.5) {
                 continue;
             }
 
             ++checked;
-            mirrored += across.u * upward.v - across.v * upward.u > 0.0 ? 0 : 1;
+            mirrored += across.x * upward.y - across.y * upward.x > 0.0 ? 0 : 1;
         }
         CHECK(checked > 500);
         CHECK(mirrored == 0);
@@ -540,37 +542,37 @@ TEST_CASE("uv: a hit has the directions in which u and v grow")
         // Sheared and mirrored.
         Transform::from_axes({1.2, 0.3, 0}, {-0.4, 0.9, 0.2}, {0.1, 0, -1.1}),
     };
-    for (const Transform& placement : placements) {
-        const Sphere sphere(placement);
-        const Cylinder cylinder(placement);
-        const Quad quad(placement);
+    for (const Transform& object_to_world : placements) {
+        const Sphere sphere(object_to_world);
+        const Cylinder cylinder(object_to_world);
+        const Quad quad(object_to_world);
         for (const Shape* shape : {static_cast<const Shape*>(&sphere),
                                    static_cast<const Shape*>(&cylinder),
                                    static_cast<const Shape*>(&quad)}) {
             Random random;
             int checked = 0;
             for (int i = 0; i < 1000; ++i) {
-                const Vec3 eye = placement.point_to_world(5.0 * random.unit_vector());
-                const Vec3 target = placement.point_to_world(0.7 * random.unit_vector());
+                const Vec3 eye = object_to_world.point_to_world(5.0 * random.unit_vector());
+                const Vec3 target = object_to_world.point_to_world(0.7 * random.unit_vector());
                 const std::optional<Hit> hit =
                     shape->intersect({eye, normalized(target - eye)}, 0.0, 100.0);
                 if (!hit || !hit->front_face) {
                     continue;
                 }
-                CHECK_NEAR(dot(hit->normal, normalized(hit->along_u)), 0.0, 1e-12);
-                CHECK_NEAR(dot(hit->normal, normalized(hit->along_v)), 0.0, 1e-12);
+                CHECK_NEAR(dot(hit->geometric_normal, normalized(hit->tangent_u)), 0.0, 1e-12);
+                CHECK_NEAR(dot(hit->geometric_normal, normalized(hit->tangent_v)), 0.0, 1e-12);
 
                 // Leave out the edges of the picture, and so a sphere's poles too.
                 const auto is_inside = [](double place) { return std::abs(place - 0.5) < 0.45; };
-                if (!is_inside(hit->uv.u) || !is_inside(hit->uv.v)) {
+                if (!is_inside(hit->uv.x) || !is_inside(hit->uv.y)) {
                     continue;
                 }
-                const Uv right = growth_along(*shape, *hit, hit->along_u);
-                CHECK(right.u > 0.0);
-                CHECK(std::abs(right.v) < 1e-3 * right.u);
-                const Uv up = growth_along(*shape, *hit, hit->along_v);
-                CHECK(up.v > 0.0);
-                CHECK(std::abs(up.u) < 1e-3 * up.v);
+                const Vec2 right = growth_along(*shape, *hit, hit->tangent_u);
+                CHECK(right.x > 0.0);
+                CHECK(std::abs(right.y) < 1e-3 * right.x);
+                const Vec2 up = growth_along(*shape, *hit, hit->tangent_v);
+                CHECK(up.y > 0.0);
+                CHECK(std::abs(up.x) < 1e-3 * up.y);
                 ++checked;
             }
             CHECK(checked > 200);
@@ -585,8 +587,8 @@ TEST_CASE("uv: the poles of a sphere have directions too")
     for (const double y : {1.0, -1.0}) {
         const std::optional<Hit> pole = sphere.intersect({{0, 3 * y, 0}, {0, -y, 0}}, 0.0, 9.0);
         REQUIRE(pole.has_value());
-        CHECK(nearly_equal(pole->along_u, {1, 0, 0}, 1e-15));
-        CHECK(nearly_equal(pole->along_v, {0, 0, -y}, 1e-15));
+        CHECK(nearly_equal(pole->tangent_u, {1, 0, 0}, 1e-15));
+        CHECK(nearly_equal(pole->tangent_v, {0, 0, -y}, 1e-15));
     }
 }
 
@@ -603,15 +605,15 @@ TEST_CASE("spawn_ray: a ray leaving a surface does not hit it again")
         {{0, 0, -3e7}, 10000},
     };
     for (const auto& [position, count] : places) {
-        const Transform placement = Transform::translate(position) * Transform::rotate_z(25) *
+        const Transform object_to_world = Transform::translate(position) * Transform::rotate_z(25) *
                                     Transform::rotate_x(40) * Transform::scale({1.5, 0.8, 0.6});
-        const Sphere sphere(placement);
-        const Cylinder cylinder(placement);
-        const Quad quad(placement);
+        const Sphere sphere(object_to_world);
+        const Cylinder cylinder(object_to_world);
+        const Quad quad(object_to_world);
         for (const Shape* shape : {static_cast<const Shape*>(&sphere),
                                    static_cast<const Shape*>(&cylinder),
                                    static_cast<const Shape*>(&quad)}) {
-            const Departures departures = leave_surface(*shape, placement, count);
+            const Departures departures = leave_surface(*shape, object_to_world, count);
             CHECK(departures.rays > count / 3);
             CHECK(departures.self_hits == 0);
         }
@@ -630,13 +632,13 @@ TEST_CASE("spawn_ray: a ray going in starts on the inside")
             sphere.intersect({{0.3, -0.2, -4}, random.unit_vector()}, 0.0, 10.0);
         REQUIRE(hit.has_value());
         const Vec3 direction = random.unit_vector();
-        const double cosine = -dot(direction, hit->normal);
+        const double cosine = -dot(direction, hit->geometric_normal);
         if (cosine < 0.05) {
             continue;
         }
 
         const std::optional<Hit> exit =
-            sphere.intersect(spawn_ray(hit->point, hit->normal, direction), 0.0, 10.0);
+            sphere.intersect(spawn_ray(hit->point, hit->geometric_normal, direction), 0.0, 10.0);
         REQUIRE(exit.has_value());
         CHECK_NEAR(exit->t, 3.0 * cosine, 1e-6);
         ++rays;
@@ -658,11 +660,11 @@ TEST_CASE("scene: the nearest object wins in either order")
         const Scene scene = sphere_before_quad(sphere_first);
         const SceneObject& sphere = scene.objects[sphere_first ? 0 : 1];
 
-        const std::optional<SceneHit> hit = scene.closest_hit({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
+        const std::optional<Hit> hit = scene.closest_hit({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
         REQUIRE(hit.has_value());
-        CHECK(hit->object == &sphere);
-        CHECK_NEAR(hit->hit.t, 2.0, 1e-12);
-        CHECK_NEAR(hit->object->material.color.r, 1.0, 0.0);
+        CHECK(hit->material == &sphere.material);
+        CHECK_NEAR(hit->t, 2.0, 1e-12);
+        CHECK_NEAR(hit->material->color.r, 1.0, 0.0);
     }
 }
 
@@ -673,10 +675,10 @@ TEST_CASE("scene: hits outside the search range do not count")
     CHECK(!scene.closest_hit(ray, 0.0, 1.5));
 
     // Past both sides of the sphere, only the quad is left.
-    const std::optional<SceneHit> beyond = scene.closest_hit(ray, 4.5, 10.0);
+    const std::optional<Hit> beyond = scene.closest_hit(ray, 4.5, 10.0);
     REQUIRE(beyond.has_value());
-    CHECK(beyond->object == &scene.objects[1]);
-    CHECK_NEAR(beyond->hit.t, 5.0, 1e-12);
+    CHECK(beyond->material == &scene.objects[1].material);
+    CHECK_NEAR(beyond->t, 5.0, 1e-12);
 }
 
 TEST_CASE("scene: anything in the range blocks a ray")

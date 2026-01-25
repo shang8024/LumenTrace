@@ -1,8 +1,6 @@
 #include "support.h"
 
-#include "sampling/disc.h"
-#include "sampling/rng.h"
-#include "sampling/sampler.h"
+#include "core/sampler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +21,7 @@ std::vector<Vec3> sample_points(SamplePattern pattern, int side, std::uint64_t s
 {
     std::vector<Vec3> points;
     Sampler sampler(pattern, seed);
-    sampler.sample_square(side, [&](double x, double y) { points.push_back({x, y, 0.0}); });
+    sampler.sample_unit_square(side, [&](double x, double y) { points.push_back({x, y, 0.0}); });
     return points;
 }
 
@@ -37,16 +35,16 @@ PointPairs sample_pairs(SamplePattern pattern, int side, std::uint64_t seed = 1)
 {
     PointPairs points;
     Sampler sampler(pattern, seed);
-    sampler.sample_squares(side, [&](double x, double y, double u, double v) {
+    sampler.sample_two_unit_squares(side, [&](double x, double y, double u, double v) {
         points.first.push_back({x, y, 0.0});
         points.second.push_back({u, v, 0.0});
     });
     return points;
 }
 
-Vec3 on_disc(double x, double y)
+Vec3 on_disk(double x, double y)
 {
-    const DiscPoint point = square_to_disc(x, y);
+    const Vec2 point = unit_square_to_unit_disk(x, y);
     return {point.x, point.y, 0.0};
 }
 
@@ -262,48 +260,48 @@ TEST_CASE("sampler: the samples of two squares do not follow each other")
 
 TEST_CASE("sampler: each pattern has a name")
 {
-    CHECK(sample_pattern("grid") == SamplePattern::grid);
-    CHECK(sample_pattern("jittered") == SamplePattern::jittered);
-    CHECK(sample_pattern("random") == SamplePattern::random);
-    CHECK_THROWS_AS(sample_pattern("Random"), std::invalid_argument);
+    CHECK(parse_sample_pattern("grid") == SamplePattern::grid);
+    CHECK(parse_sample_pattern("jittered") == SamplePattern::jittered);
+    CHECK(parse_sample_pattern("random") == SamplePattern::random);
+    CHECK_THROWS_AS(parse_sample_pattern("Random"), std::invalid_argument);
     CHECK(sample_pattern_names().size() == 3);
     for (const std::string_view name : sample_pattern_names()) {
-        static_cast<void>(sample_pattern(name));
+        static_cast<void>(parse_sample_pattern(name));
     }
 }
 
-TEST_CASE("disc: squares around the centre become circles")
+TEST_CASE("disk: squares around the centre become circles")
 {
     const double diagonal = std::sqrt(0.5);
-    CHECK(nearly_equal(on_disc(0.5, 0.5), {0, 0, 0}, 0.0));
-    CHECK(nearly_equal(on_disc(1.0, 0.5), {1, 0, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(1.0, 1.0), {diagonal, diagonal, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(0.5, 1.0), {0, 1, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(0.0, 1.0), {-diagonal, diagonal, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(0.0, 0.5), {-1, 0, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(0.0, 0.0), {-diagonal, -diagonal, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(0.5, 0.0), {0, -1, 0}, 1e-15));
-    CHECK(nearly_equal(on_disc(1.0, 0.0), {diagonal, -diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.5, 0.5), {0, 0, 0}, 0.0));
+    CHECK(nearly_equal(on_disk(1.0, 0.5), {1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(1.0, 1.0), {diagonal, diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.5, 1.0), {0, 1, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.0, 1.0), {-diagonal, diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.0, 0.5), {-1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.0, 0.0), {-diagonal, -diagonal, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(0.5, 0.0), {0, -1, 0}, 1e-15));
+    CHECK(nearly_equal(on_disk(1.0, 0.0), {diagonal, -diagonal, 0}, 1e-15));
 
     for (const double half_side : {0.1, 0.3, 0.5}) {
         for (const double along : {-0.9, -0.2, 0.7}) {
             const double a = 0.5 + half_side * along;
-            CHECK_NEAR(length(on_disc(0.5 + half_side, a)), 2.0 * half_side, 1e-15);
-            CHECK_NEAR(length(on_disc(0.5 - half_side, a)), 2.0 * half_side, 1e-15);
-            CHECK_NEAR(length(on_disc(a, 0.5 + half_side)), 2.0 * half_side, 1e-15);
-            CHECK_NEAR(length(on_disc(a, 0.5 - half_side)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disk(0.5 + half_side, a)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disk(0.5 - half_side, a)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disk(a, 0.5 + half_side)), 2.0 * half_side, 1e-15);
+            CHECK_NEAR(length(on_disk(a, 0.5 - half_side)), 2.0 * half_side, 1e-15);
         }
     }
 }
 
-TEST_CASE("disc: what has the same size in the square has the same size on the disc")
+TEST_CASE("disk: what has the same size in the square has the same size on the disk")
 {
-    // The square has an area of 1 and the disc one of pi, so everything grows by pi.
+    // The square has an area of 1 and the disk one of pi, so everything grows by pi.
     const double step = 1e-6;
     for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
         for (const double y : {0.09, 0.33, 0.5, 0.82}) {
-            const Vec3 across = on_disc(x + step, y) - on_disc(x - step, y);
-            const Vec3 up = on_disc(x, y + step) - on_disc(x, y - step);
+            const Vec3 across = on_disk(x + step, y) - on_disk(x - step, y);
+            const Vec3 up = on_disk(x, y + step) - on_disk(x, y - step);
             CHECK_NEAR(cross(across, up).z / (4.0 * step * step), std::numbers::pi, 1e-6);
         }
     }

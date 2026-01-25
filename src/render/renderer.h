@@ -1,15 +1,15 @@
 #pragma once
 
-#include "image/image.h"
+#include "core/image.h"
+#include "core/sampler.h"
 #include "render/integrator.h"
-#include "sampling/sampler.h"
 #include "scene/scene.h"
 
 #include <cstdint>
 
 namespace lt {
 
-struct RenderSettings {
+struct RenderOptions {
     int width = 512;
     int height = 512;
 
@@ -23,7 +23,7 @@ struct RenderSettings {
 };
 
 // Draw what the scene's camera sees. A pixel is the average of its samples. The
-// same settings always give the same image.
-Image render(const Scene& scene, const Integrator& integrator, const RenderSettings& settings);
+// same options always give the same image.
+Image render(const Scene& scene, const Integrator& integrator, const RenderOptions& options);
 
 }  // namespace lt

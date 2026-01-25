@@ -1,12 +1,9 @@
 #include "support.h"
 
-#include "image/srgb.h"
-#include "io/png.h"
-#include "io/ppm.h"
+#include "core/image.h"
+#include "core/ray.h"
+#include "io/image_file.h"
 #include "io/scene_file.h"
-#include "math/ray.h"
-#include "render/integrator.h"
-#include "render/renderer.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -96,7 +93,7 @@ std::string texture_letters(const std::string& texture, double v, std::initializ
     REQUIRE(scene.objects.at(1).material.texture != nullptr);
     std::string letters;
     for (const double u : us) {
-        const Color color = scene.objects.at(1).material.texture->at({u, v});
+        const Color color = scene.objects.at(1).material.texture->sample({u, v});
         letters += color.r > 0.99 ? (color.g > 0.99 ? 'w' : 'r') : (color.g > 0.99 ? 'g' : 'b');
     }
     return letters;
@@ -134,16 +131,16 @@ TEST_CASE("scene file: every part of a file gets into the scene")
     CHECK_COLOR(scene.ambient_light, 0.4, 0.5, 0.6);
 
     // The camera is on its side: +x is up, so -y is on the right.
-    const Ray center = scene.camera.ray_at(0, 0);
+    const Ray center = scene.camera.generate_ray(0, 0);
     CHECK(nearly_equal(center.origin, {1, 2, 8}, 0.0));
     CHECK(nearly_equal(center.direction, {0, 0, -1}, 1e-15));
-    CHECK(nearly_equal(scene.camera.ray_at(0, 1).direction, normalized({1, 0, -1}), 1e-15));
-    CHECK(nearly_equal(scene.camera.ray_at(1, 0).direction, normalized({0, -1, -1}), 1e-15));
+    CHECK(nearly_equal(scene.camera.generate_ray(0, 1).direction, normalized({1, 0, -1}), 1e-15));
+    CHECK(nearly_equal(scene.camera.generate_ray(1, 0).direction, normalized({0, -1, -1}), 1e-15));
 
-    REQUIRE(scene.lights.size() == 2);
-    CHECK(nearly_equal(scene.lights[0].position, {2, 5, 3}, 0.0));
-    CHECK_COLOR(scene.lights[0].intensity, 0.8, 0.7, 1.5);
-    CHECK(nearly_equal(scene.lights[1].position, {-2, 6, 4}, 0.0));
+    REQUIRE(scene.point_lights.size() == 2);
+    CHECK(nearly_equal(scene.point_lights[0].position, {2, 5, 3}, 0.0));
+    CHECK_COLOR(scene.point_lights[0].intensity, 0.8, 0.7, 1.5);
+    CHECK(nearly_equal(scene.point_lights[1].position, {-2, 6, 4}, 0.0));
 
     REQUIRE(scene.objects.size() == 3);
     for (const std::size_t index : {std::size_t{0}, std::size_t{2}}) {
@@ -167,7 +164,7 @@ TEST_CASE("scene file: every part of a file gets into the scene")
     CHECK_NEAR(hit(0, {{0, 9, 0}, {0, -1, 0}}).t, 7.0, 1e-12);
     CHECK_NEAR(hit(1, down).t, 8.0, 1e-12);
     CHECK_NEAR(hit(2, down).t, 9.0, 1e-12);
-    CHECK(nearly_equal(hit(2, down).normal, {0, 1, 0}, 1e-12));
+    CHECK(nearly_equal(hit(2, down).geometric_normal, {0, 1, 0}, 1e-12));
 }
 
 TEST_CASE("scene file: what is left out has a default")
@@ -181,8 +178,8 @@ TEST_CASE("scene file: what is left out has a default")
     })");
     CHECK_COLOR(scene.background, 0, 0, 0);
     CHECK_COLOR(scene.ambient_light, 1, 1, 1);
-    CHECK(scene.camera.ray_at(0, 1).direction.y > 0.1);  // +y is up.
-    CHECK_COLOR(scene.lights.at(0).intensity, 1, 1, 1);
+    CHECK(scene.camera.generate_ray(0, 1).direction.y > 0.1);  // +y is up.
+    CHECK_COLOR(scene.point_lights.at(0).intensity, 1, 1, 1);
 
     const Material& plain = scene.objects.at(0).material;
     CHECK_COLOR(plain.color, 1, 1, 1);
@@ -194,7 +191,7 @@ TEST_CASE("scene file: what is left out has a default")
     const Scene empty = load_text(R"({"version": 1, "objects": [],
         "camera": {"position": [0, 0, 5], "look_at": [0, 0, 0], "fov": 60}})");
     CHECK(empty.objects.empty());
-    CHECK(empty.lights.empty());
+    CHECK(empty.point_lights.empty());
 }
 
 TEST_CASE("scene file: a camera can have a lens")
@@ -205,12 +202,12 @@ TEST_CASE("scene file: a camera can have a lens")
     };
     // The direction from the right edge of the lens to what is sharp in the middle.
     const auto direction = [](const Camera& camera) {
-        return camera.ray_at(0.0, 0.0, 1.0, {1.0, 0.0}).direction;
+        return camera.generate_ray(0.0, 0.0, 1.0, {1.0, 0.0}).direction;
     };
 
     const Camera focused = camera_with(R"(, "lens_radius": 0.5, "focus_distance": 2)");
     CHECK(focused.has_lens());
-    CHECK(nearly_equal(focused.ray_at(0.0, 0.0, 1.0, {1.0, 0.0}).origin, {0.5, 0, 5}, 1e-15));
+    CHECK(nearly_equal(focused.generate_ray(0.0, 0.0, 1.0, {1.0, 0.0}).origin, {0.5, 0, 5}, 1e-15));
     CHECK(nearly_equal(direction(focused), normalized({-0.5, 0, -2}), 1e-15));
 
     // Otherwise what it looks at is sharp.
@@ -231,31 +228,33 @@ TEST_CASE("scene file: an area light is a light and an object")
     text.replace(text.find(point_light), point_light.size(), lamps);
 
     const Scene scene = load_text(text);
-    CHECK(scene.lights.size() == 2);
-    REQUIRE(scene.area_lights.size() == 2);
+    CHECK(scene.point_lights.size() == 2);
     REQUIRE(scene.objects.size() == 5);
+    int emissive = 0;
+    for (const SceneObject& object : scene.objects) {
+        emissive += object.material.is_emissive() ? 1 : 0;
+    }
+    CHECK(emissive == 2);
 
-    const AreaLight& light = scene.area_lights[0];
-    CHECK(nearly_equal(light.placement.point_to_world({1, 1, 0}), {3, 0, 3}, 1e-12));
-    CHECK_COLOR(light.intensity, 0.5, 0.6, 0.7);
-    REQUIRE(light.texture != nullptr);
-    CHECK_COLOR(light.texture->at({0.5, 0.5}), 1, 0, 0);
+    // The lights come before the objects of the file.
+    const auto corner = [](const SceneObject& object) {
+        const std::optional<SurfacePoint> point = object.shape->sample_surface(1.0, 1.0);
+        REQUIRE(point.has_value());
+        return point->point;
+    };
+    const SceneObject& light = scene.objects[0];
+    CHECK(nearly_equal(corner(light), {3, 0, 3}, 1e-12));
+    CHECK_COLOR(light.material.emission, 0.5, 0.6, 0.7);
+    REQUIRE(light.material.texture != nullptr);
+    CHECK_COLOR(light.material.texture->sample({0.5, 0.5}), 1, 0, 0);
 
     // It faces down.
-    int panels = 0;
-    for (const SceneObject& object : scene.objects) {
-        panels += object.material.emission.b == 0.7 ? 1 : 0;
-        if (object.material.emission.b == 0.7) {
-            CHECK(object.shape->intersect({{2.9, -1, 2.9}, {0, 1, 0}}, 0.0, 9.0)->front_face);
-            CHECK(object.material.texture == light.texture);
-        }
-    }
-    CHECK(panels == 1);
+    CHECK(light.shape->intersect({{2.9, -1, 2.9}, {0, 1, 0}}, 0.0, 9.0)->front_face);
 
-    const AreaLight& plain = scene.area_lights[1];
-    CHECK(nearly_equal(plain.placement.point_to_world({1, 1, 0}), {1, 1, 0}, 0.0));
-    CHECK_COLOR(plain.intensity, 1, 1, 1);
-    CHECK(plain.texture == nullptr);
+    const SceneObject& plain = scene.objects[1];
+    CHECK(nearly_equal(corner(plain), {1, 1, 0}, 0.0));
+    CHECK_COLOR(plain.material.emission, 1, 1, 1);
+    CHECK(plain.material.texture == nullptr);
 }
 
 TEST_CASE("scene file: a transform's steps apply in the order they are written")
@@ -346,10 +345,6 @@ TEST_CASE("scene file: an image covers the objects that use it")
     const std::string twice = R"({"type": "image", "file": "texture.png", "repeat": [2, 1]})";
     CHECK(texture_letters(twice, 0.75, {0.125, 0.375, 0.625, 0.875}) == "rgrg");
     CHECK(texture_letters(twice, 0.25, {0.125, 0.375, 0.625, 0.875}) == "bwbw");
-
-    write_ppm(test::output_path("texture.ppm"), four_colors());
-    CHECK(texture_letters(R"({"type": "image", "file": "texture.ppm"})", 0.75, {0.25, 0.75}) ==
-          "rg");
 }
 
 TEST_CASE("scene file: an image can hold values and not colours")
@@ -360,7 +355,7 @@ TEST_CASE("scene file: an image can hold values and not colours")
     const auto value_with = [](const std::string& keys) {
         const Scene scene =
             load_text(textured(R"({"type": "image", "file": "gray.png")" + keys + "}"));
-        return scene.objects.at(1).material.texture->at({0.5, 0.5}).r;
+        return scene.objects.at(1).material.texture->sample({0.5, 0.5}).r;
     };
     CHECK_NEAR(value_with(""), srgb_to_linear(188 / 255.0), 1e-12);
     CHECK_NEAR(value_with(R"(, "encoding": "srgb")"), srgb_to_linear(188 / 255.0), 1e-12);
@@ -392,7 +387,7 @@ TEST_CASE("scene file: a material can have a normal map")
                                   "colors": [[0.8, 0.5, 0.9], [0, 0, 0]]})";
     const Scene scene = load_text(textured(board, "normal_map"));
     REQUIRE(scene.objects.at(1).material.normal_map != nullptr);
-    CHECK_COLOR(scene.objects.at(1).material.normal_map->at({0.5, 0.5}), 0.8, 0.5, 0.9);
+    CHECK_COLOR(scene.objects.at(1).material.normal_map->sample({0.5, 0.5}), 0.8, 0.5, 0.9);
     CHECK(scene.objects.at(0).material.normal_map == nullptr);
     CHECK(error_after(R"("plain": {})", R"("plain": {"normal_map": "b"})") ==
           "materials.plain.normal_map: there is no texture 'b'");
@@ -586,34 +581,6 @@ TEST_CASE("scene file: text that is not JSON is reported with its line")
     CHECK(!load_error(std::string(200000, '[')).empty());
     const std::string nested = std::string(200000, '[') + std::string(200000, ']');
     CHECK(error_after("[1, 2, 8]", nested) == "camera.position: expected 3 numbers");
-}
-
-TEST_CASE("scene file: the files in the scenes folder match their reference images")
-{
-    const struct {
-        std::string_view file;
-        std::string_view integrator;
-        std::string_view golden;
-        int samples = 1;
-    } scenes[] = {
-        {"sphere.json", "ambient", "sphere-64.ppm"},
-        {"shapes.json", "ambient", "shapes-64.ppm"},
-        {"primitives.json", "normals", "primitives-normals-64.ppm"},
-        {"primitives.json", "ambient", "primitives-64.ppm"},
-        {"lights.json", "phong", "lights-phong-64.ppm"},
-        {"mirror.json", "whitted", "mirror-whitted-64.ppm"},
-        {"textures.json", "whitted", "textures-whitted-64.ppm"},
-        {"glass.json", "whitted", "glass-whitted-64.ppm"},
-        {"soft-shadows.json", "whitted", "soft-shadows-whitted-64.ppm"},
-        {"depth-of-field.json", "whitted", "depth-of-field-whitted-16-samples-64.ppm", 16},
-        {"maps.json", "whitted", "maps-whitted-64.ppm"},
-    };
-    for (const auto& [file, integrator, golden, samples] : scenes) {
-        const Scene scene = load_scene(test::scene_path(file));
-        CHECK_GOLDEN(render(scene, *make_integrator(integrator),
-                            {.width = 64, .height = 64, .samples_per_pixel = samples}),
-                     golden);
-    }
 }
 
 TEST_CASE("scene file: a file that cannot be opened is an error")

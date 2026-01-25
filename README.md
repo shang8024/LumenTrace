@@ -4,7 +4,8 @@
 
 LumenTrace is a CPU ray tracer written in C++20. It grows one feature at
 a time, and each feature comes with tests that check it against results
-worked out by hand.
+worked out by hand. Its picture of every scene is compared with the one
+that Blender makes of the same scene.
 
 The project is under development. Today it renders spheres, ellipsoids,
 cylinders and parallelograms placed by affine transforms. Surfaces are
@@ -43,36 +44,37 @@ no longer use link-time optimisation.
 
 ```sh
 lumentrace --scene scenes/textures.json --width 960 --height 640 --pixel-samples 16 --output textures.png
-lumentrace --scene mirror --output mirror.png
-lumentrace --scene sphere --size 256 --output sphere.png
-lumentrace --scene primitives --integrator normals --width 640 --height 360 --output normals.png
+lumentrace --scene scenes/mirror.json --output mirror.png
+lumentrace --scene scenes/sphere.json --size 256 --output sphere.png
+lumentrace --scene scenes/primitives.json --integrator normals --width 640 --height 360 --output normals.png
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--scene SCENE` | Scene to render: a [scene file](#scene-files), or a built-in scene: `sphere`, `shapes`, `primitives`, `lights` or `mirror` |
-| `--output FILE` | Image file to write. The name ends in `.png`, or in `.ppm` for linear values |
+| `--scene FILE` | Scene to render: a [scene file](#scene-files), whose name ends in `.json` |
+| `--output FILE` | Image file to write. The name ends in `.png` |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
 | `--pixel-samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. The default is 1, which is no anti-aliasing |
 | `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16 |
 | `--sampler NAME` | Where these rays go: `grid` spaces them evenly, `jittered` (default) puts one at a random place in each cell of a grid, and `random` puts them anywhere |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
-| `--integrator NAME` | Lighting method: `ambient`, `normals`, `phong` or `whitted` (default) |
-| `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. The default is 5 |
+| `--integrator NAME` | Lighting method: `ambient`, `normals` or `whitted` (default) |
+| `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. The default is 5 |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
-The built-in scene `sphere` is one white sphere on black. `shapes` is a
-tilted ellipsoid and a sphere above a square floor. `primitives` is a
-sphere, a cylinder and an ellipsoid standing on a floor. `lights` puts two
-point lights over the same objects. `mirror` stands them on a mirror floor
-and makes the sphere a mirror too.
+The folder `scenes` has the scenes. `sphere.json` is one white sphere on
+black. `shapes.json` is a tilted ellipsoid and a sphere above a square
+floor. `primitives.json` is a sphere, a cylinder and an ellipsoid standing
+on a floor. `lights.json` puts two point lights over the same objects.
+`mirror.json` stands them on a mirror floor and makes the sphere a mirror
+too. The others are for the [pictures](#pictures).
 
-The `ambient` integrator gives each surface one flat colour. `phong` adds
-diffuse light, highlights and shadows from the scene's lights.
-`whitted` is `phong` with mirrors and glass. `normals` shows the direction each
-surface faces as a colour, which makes mistakes in the geometry easy to
+The `ambient` integrator gives each surface one flat colour. `whitted` adds
+diffuse light, highlights and shadows from the scene's lights, and mirrors
+and glass, which `--max-depth 0` turns off. `normals` shows the direction
+each surface faces as a colour, which makes mistakes in the geometry easy to
 see.
 
 The first command above makes the picture at the top of this page.
@@ -158,8 +160,8 @@ slowly from there.
 ## Scene files
 
 A scene file is a JSON file. It describes what there is to see, and the
-[options](#render) say how to render it. The folder `scenes` has one file for
-each built-in scene, and more for the [pictures](#pictures).
+[options](#render) say how to render it. The folder `scenes` has the files
+that come with the program.
 
 ```json
 {
@@ -191,7 +193,7 @@ each built-in scene, and more for the [pictures](#pictures).
 | --- | --- |
 | The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out. `lens_radius` (0) blurs what is closer or farther than `focus_distance`, which is the distance of `look_at` if left out. It takes several `--pixel-samples` to see it |
-| A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG or PPM file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out. `encoding` says what a PNG file holds: colours on the sRGB curve with `srgb` (default), or values as they are with `linear`, for alpha maps and normal maps |
+| A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out. `encoding` says what a PNG file holds: colours on the sRGB curve with `srgb` (default), or values as they are with `linear`, for alpha maps and normal maps |
 | A material | `color` (white), `texture`, the name of one that filters the colour (none), `alpha_map`, the name of a texture whose red says how much of the surface there is at each place, from 0 for a hole to 1 (none), `normal_map`, the name of a texture that says where the surface seems to face at each place (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
 | A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
@@ -208,7 +210,12 @@ unnoticed. An error message gives the place in the file, such as
 
 ## Tests
 
-`ctest` runs the unit tests and then runs the program itself.
+`ctest` runs the unit tests, compares a picture of every scene with the
+one that Blender made of it, and then runs the program itself.
+
+### Unit tests
+
+A unit test checks one function.
 
 - Ray and shape tests compare hit distances, hit points and normals with
   values worked out by hand. They cover rays that start inside a shape,
@@ -226,13 +233,9 @@ unnoticed. An error message gives the place in the file, such as
 - The edge of a ball's shadow must lie within 0.000001 of where geometry
   puts it. The soft edge of the shadow of a wall in front of an area light
   must have the width that geometry gives it.
-- A ball that is out of focus must be blurred over as many pixels as
-  geometry predicts, and one that is in focus must stay sharp.
 - Mirror tests check where a flat mirror shows an object, how a mirror
   mixes its own colour with what it shows, and how many times a ray
   bounces between two mirrors.
-- A square with an image on it that fills the view must give the same image
-  back.
 - Layers that let part of the light through must dim what is behind them, and
   the light that falls through them, by the product of their shares.
 - A normal map must turn the normal of a surface to the side it says, however
@@ -240,47 +243,83 @@ unnoticed. An error message gives the place in the file, such as
 - Glass is compared with Snell's law and Fresnel's equations. A glass ball
   must bend light to its focus, and it must be invisible when everything
   around it has one colour, because no light may be lost.
-- Render tests count the pixels a sphere, a cylinder or a shadow covers
-  and compare the count with the size geometry predicts.
 - Scene files with a mistake of each kind must be refused with the place
-  of the mistake. The files for the built-in scenes must give the same
-  images as the scenes themselves.
+  of the mistake.
 - PNG files are written and read back for every value a byte can have, and
   the reader is given a file made by another program and damaged files.
-- With several samples to a pixel, a pixel that an edge crosses must get the
-  share of it that is covered, within the error that the number of samples
-  allows.
 - An image must be the same on any number of threads.
-- The reference images in `tests/golden` must match byte for byte. They
-  match on all three compilers listed above.
 
 The same tests pass under AddressSanitizer, UndefinedBehaviorSanitizer and
 ThreadSanitizer.
 
-`tools/mutation_check.py` checks the tests themselves. It puts one small
-bug at a time into a copy of the code, such as a flipped sign or an
-ignored camera setting, and reports any bug that no test notices. The
-tests catch all 462 bugs on its list.
+### Pictures compared with Blender
+
+Whether a whole picture is right is for the render test to say.
+[Blender](https://www.blender.org) 5.3 rendered every scene in `scenes` with
+Cycles, and its pictures are in `tests/reference`. The test renders each scene
+with this program, at the same 240 by 160 pixels with 64 rays through each
+pixel, and compares the two pictures.
+
+![Three scenes as LumenTrace renders them and as Blender does, and the difference between the two](docs/images/blender-comparison.png)
+
+Cycles follows the physics of light, and the light of this program is simpler.
+It does not fade with distance, a highlight follows the Phong formula, and
+ambient light stands in for the light that surfaces send to each other. So
+`tools/blender_reference.py` builds each of these out of Cycles' shader nodes,
+and its first lines say how. This makes the pictures again, in a few minutes:
 
 ```sh
-python tools/mutation_check.py
+blender -b --factory-startup -P tools/blender_reference.py
 ```
+
+A pixel differs by as much as its channel that differs most, with channels
+from 0 to 1 as the PNG files hold them. The test measures the mean of that
+over the picture, and the share of the pixels that differ by more than 0.05:
+
+| Scene | Mean difference | Pixels more than 0.05 off |
+| --- | ---: | ---: |
+| `sphere` | 0.0001 | 0.04% |
+| `shapes` | 0.0001 | 0.03% |
+| `primitives` | 0.0001 | none |
+| `lights` | 0.0002 | none |
+| `mirror` | 0.0006 | none |
+| `textures` | 0.0017 | none |
+| `glass` | 0.0015 | 0.08% |
+| `soft-shadows` | 0.0011 | 0.01% |
+| `depth-of-field` | 0.0038 | 0.01% |
+| `maps` | 0.0032 | 0.04% |
+
+A scene fails when one of its numbers is more than about twice what the table
+shows, and no scene's limits are less than 0.0005 and 0.1%. That is tight
+enough to fail a ball that has moved by one pixel or a lamp that is 5% weaker.
+A highlight covers few pixels, so a small change to a highlight alone can pass.
+
+Most of what the table shows is noise, because both programs send random
+rays, and the edges of balls and cylinders, which Blender draws as meshes with
+256 faces around. In two places the programs go different ways:
+
+- Blender dims light that grazes a surface with a normal map, which softens
+  the edge where such a surface turns away from the light. This program does
+  not, so the paving in `maps` is a little brighter here.
+- In `glass.json` the bottom of the amber cylinder lies exactly on the floor,
+  so rounding decides which of the two a ray meets first. The two programs
+  differ in a small patch at the cylinder's base.
+
+Only an optimised build runs the render test, as `ctest -C Release` does. A
+debug build would take minutes to render the scenes.
 
 ## Source layout
 
 | Folder | Contents |
 | --- | --- |
-| `src/math` | Vectors, colours, rays, affine transforms and the laws of refraction |
-| `src/sampling` | Random numbers and sample patterns |
-| `src/image` | The image buffer and the sRGB curve |
-| `src/geometry` | The `Shape` interface and the shapes: sphere, cylinder and quad |
-| `src/scene` | Camera, lights, textures, materials, the scene and the built-in scenes |
+| `src/core` | Vectors, colours, rays, affine transforms, the laws of refraction, random numbers and sample patterns, and the image buffer with the sRGB curve |
+| `src/scene` | The `Shape` interface and the shapes (sphere, cylinder and quad), textures, the camera, materials, lights and the scene |
 | `src/render` | Shading, the integrators and the render loop, which runs on several threads |
 | `src/io` | Image files and scene files |
-| `src/app` | The command line |
+| `src/cli.*`, `src/main.cpp` | The command line |
 | `scenes` | Scene files, and images made for them |
-| `tests` | Unit tests, a small test harness and the reference images |
-| `tools` | The mutation check, and the script that makes the maps for `scenes/maps.json` |
+| `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
+| `tools` | The scripts that make the maps for `scenes/maps.json` and Blender's pictures |
 | `cmake` | The libraries the build downloads |
 | `docs` | The pictures on this page |
 
@@ -306,6 +345,10 @@ folders above it in the table.
 - Light sees `Hit::shading_normal`, which a normal map turns away from the
   true normal. The true one says which side a ray comes from and where the
   next one starts.
+- A normal map can turn the normal so far that it faces away from the viewer.
+  Diffuse light and highlights use it as it is. A mirror and glass turn it
+  back until it just faces the viewer, because the laws of reflection and
+  refraction need a normal that faces the ray.
 - In a normal map red, green and blue from 0 to 1 stand for -1 to 1 to where
   `u` grows, to where `v` grows and out of the surface. So (0.5, 0.5, 1)
   leaves the normal as it is.
@@ -325,4 +368,3 @@ folders above it in the table.
 - An image holds linear colour as floating point, with row 0 at the top.
   A value is clamped to the range 0 to 1 and rounded only when a file is
   written. PNG files hold the values on the sRGB curve, as viewers expect.
-  PPM files hold them as they are, for the tests.

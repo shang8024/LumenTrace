@@ -12,9 +12,8 @@
 namespace lt {
 namespace {
 
-// Memory travels between the cores of a processor in lines of 64 bytes. When threads
-// write to the same line they wait for it, even if they write to different parts. So
-// each batch has a line to itself.
+// Threads that write to the same 64-byte cache line wait for each other, even if they
+// write to different parts of it. So each batch has a line to itself.
 struct alignas(64) Batch {
     std::atomic<int> next = 0;  // The first number that no call is for yet.
     int end = 0;
@@ -51,7 +50,6 @@ void parallel_for(int count, int batch_size, int threads,
         }
     };
 
-    // What each thread does.
     const auto work = [&] {
         try {
             for (std::size_t i = next_batch++; i < batches.size(); i = next_batch++) {

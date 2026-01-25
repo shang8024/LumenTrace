@@ -4,7 +4,6 @@
 #include "render/integrator.h"
 #include "render/parallel.h"
 #include "render/renderer.h"
-#include "scene/presets.h"
 
 #include <algorithm>
 #include <atomic>
@@ -255,7 +254,7 @@ TEST_CASE("threads: a render uses as many as it is told to")
 
 TEST_CASE("threads: the image is the same with any number")
 {
-    const Scene mirror = make_scene("mirror");
+    const Scene mirror = load_scene(test::scene_path("mirror.json"));
     const Scene soft_shadows = load_scene(test::scene_path("soft-shadows.json"));
     for (const Scene* scene : {&mirror, &soft_shadows}) {
         const auto rendered = [&](int threads) {
@@ -282,7 +281,8 @@ TEST_CASE("threads: an image of any size is rendered in full")
             for (int x = 0; x < width; ++x) {
                 const double image_x = (2.0 * x + 1.0) / width - 1.0;
                 const double image_y = 1.0 - (2.0 * y + 1.0) / height;
-                const Vec3 direction = scene.camera.ray_at(image_x, image_y, aspect).direction;
+                const Vec3 direction =
+                    scene.camera.generate_ray(image_x, image_y, aspect).direction;
                 CHECK_COLOR(image.at(x, y), direction.x, direction.y, direction.z);
             }
         }

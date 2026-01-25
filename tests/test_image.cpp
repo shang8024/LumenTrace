@@ -1,11 +1,8 @@
 #include "support.h"
 
-#include "image/image.h"
-#include "image/srgb.h"
+#include "core/image.h"
 #include "io/files.h"
 #include "io/image_file.h"
-#include "io/png.h"
-#include "io/ppm.h"
 
 #include <filesystem>
 #include <iterator>
@@ -82,24 +79,12 @@ TEST_CASE("image: starts black and keeps rows from the top down")
     Image image(2, 2);
     CHECK(image.width() == 2);
     CHECK(image.height() == 2);
-    CHECK(to_rgb8(image) == std::vector<unsigned char>(12, 0));
+    CHECK(to_srgb8(image) == std::vector<unsigned char>(12, 0));
 
     image.at(1, 0) = {1, 0, 0};  // Top right.
     image.at(0, 1) = {0, 0, 1};  // Bottom left.
     const std::vector<unsigned char> expected{0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0};
-    CHECK(to_rgb8(image) == expected);
-}
-
-TEST_CASE("image: channels are clamped and rounded to bytes")
-{
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    Image image(3, 1);
-    image.at(0, 0) = {-0.5, 0.0, 0.25};
-    image.at(1, 0) = {0.5, 1.0, 2.0};
-    image.at(2, 0) = {nan, test::infinity, -test::infinity};
-
-    const std::vector<unsigned char> expected{0, 0, 64, 128, 255, 255, 0, 0, 0};
-    CHECK(to_rgb8(image) == expected);
+    CHECK(to_srgb8(image) == expected);
 }
 
 TEST_CASE("srgb: the curve goes through the standard's values")
@@ -178,87 +163,6 @@ TEST_CASE("files: the extension starts at the last dot and is lower case")
     CHECK(lowercase_extension("a/b.c/render").empty());
 }
 
-TEST_CASE("image file: only the formats that can be written are accepted")
-{
-    CHECK(is_image_file("a.png"));
-    CHECK(is_image_file("a.PpM"));
-    CHECK(!is_image_file("a.jpg"));
-    CHECK(!is_image_file("png"));
-    CHECK_THROWS_AS(write_image(test::output_path("a.jpg"), Image(1, 1)), std::runtime_error);
-
-    // Even if it could be read as one that is.
-    test::write_file(test::output_path("a.jpg"), "P6 1 1 255 rgb");
-    CHECK_THROWS_AS(read_image(test::output_path("a.jpg")), std::runtime_error);
-}
-
-TEST_CASE("image file: the format follows the file name")
-{
-    const std::filesystem::path png = test::output_path("by-name.Png");
-    write_image(png, Image(1, 1));
-    CHECK(test::read_file(png).substr(1, 3) == "PNG");
-    CHECK(read_image(png).width() == 1);
-
-    const std::filesystem::path ppm = test::output_path("by-name.ppm");
-    write_image(ppm, Image(1, 1));
-    CHECK(test::read_file(ppm).starts_with("P6"));
-    CHECK(read_image(ppm).width() == 1);
-}
-
-TEST_CASE("ppm: a written image reads back the same")
-{
-    Image image(3, 2);
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            image.at(x, y) = {x / 2.0, y / 1.0, (x + y) / 3.0};
-        }
-    }
-
-    const std::filesystem::path path = test::output_path("round-trip.ppm");
-    write_ppm(path, image);
-    const Image loaded = read_ppm(path);
-    REQUIRE(loaded.width() == 3);
-    REQUIRE(loaded.height() == 2);
-    CHECK(to_rgb8(loaded) == to_rgb8(image));
-
-    // The header is three short lines and the pixels follow at once.
-    const std::string bytes = test::read_file(path);
-    const std::string header = "P6\n3 2\n255\n";
-    CHECK(bytes.starts_with(header));
-    CHECK(bytes.size() == header.size() + 3 * 2 * 3);
-}
-
-TEST_CASE("ppm: header comments and any white space are accepted")
-{
-    const std::filesystem::path path = test::output_path("by-hand.ppm");
-    test::write_file(path, std::string{"P6 # made by hand\n2\t1\r\n# two pixels\n255\n"} +
-                               "\x01\x02\x03\xff\xfe\xfd");
-
-    const Image image = read_ppm(path);
-    REQUIRE(image.width() == 2);
-    REQUIRE(image.height() == 1);
-    const std::vector<unsigned char> expected{1, 2, 3, 255, 254, 253};
-    CHECK(to_rgb8(image) == expected);
-}
-
-TEST_CASE("ppm: files that are not 8-bit binary PPM are rejected")
-{
-    CHECK(is_rejected(read_ppm, "empty.ppm", ""));
-    CHECK(is_rejected(read_ppm, "text.ppm", "P3\n1 1\n255\n0 0 0\n"));
-    CHECK(is_rejected(read_ppm, "no-size.ppm", "P6\nwide 2\n255\nabcdef"));
-    CHECK(is_rejected(read_ppm, "zero-width.ppm", "P6\n0 1\n255\n"));
-    CHECK(is_rejected(read_ppm, "deep.ppm", "P6\n1 1\n65535\nabcdef"));
-    CHECK(is_rejected(read_ppm, "short.ppm", "P6\n2 2\n255\nabc"));
-    CHECK(is_rejected(read_ppm, "no-pixels.ppm", "P6\n1 1\n255"));
-}
-
-TEST_CASE("ppm: a file that cannot be opened is an error")
-{
-    const std::filesystem::path missing = test::output_path("no-such-folder") / "image.ppm";
-    CHECK_THROWS_AS(read_ppm(missing), std::runtime_error);
-    CHECK_THROWS_AS(write_ppm(missing, Image(1, 1)), std::runtime_error);
-    CHECK(!std::filesystem::exists(missing));
-}
-
 TEST_CASE("png: a written image reads back the same")
 {
     // Every byte value in every channel, in a different order in each.
@@ -311,12 +215,11 @@ TEST_CASE("png: a file can hold values that are not on the sRGB curve")
 {
     const std::filesystem::path path = test::output_path("linear.png");
     test::write_file(path, small_png());
-    CHECK_COLOR(read_png(path, Encoding::linear).at(1, 0), 0, 128 / 255.0, 0);
-    CHECK_COLOR(read_image(path, Encoding::linear).at(1, 0), 0, 128 / 255.0, 0);
-    CHECK_COLOR(read_image(path).at(1, 0), 0, srgb_to_linear(128 / 255.0), 0);
+    CHECK_COLOR(read_png(path, ColorEncoding::linear).at(1, 0), 0, 128 / 255.0, 0);
+    CHECK_COLOR(read_png(path).at(1, 0), 0, srgb_to_linear(128 / 255.0), 0);
 
     test::write_file(path, deep_png());
-    CHECK_COLOR(read_png(path, Encoding::linear).at(0, 0), 128 / 255.0, 51 / 255.0, 1);
+    CHECK_COLOR(read_png(path, ColorEncoding::linear).at(0, 0), 128 / 255.0, 51 / 255.0, 1);
 }
 
 TEST_CASE("png: files that are not whole PNG files are rejected")

@@ -49,28 +49,19 @@ endfunction()
 # Everything except main() lives in a library, so the tests link the same
 # code the program runs.
 add_library(lumentrace_core STATIC
-    src/app/cli.cpp
-    src/geometry/cylinder.cpp
-    src/geometry/quad.cpp
-    src/geometry/shape.cpp
-    src/geometry/sphere.cpp
-    src/image/image.cpp
-    src/image/srgb.cpp
+    src/cli.cpp
+    src/core/image.cpp
+    src/core/sampler.cpp
+    src/core/transform.cpp
     src/io/files.cpp
     src/io/image_file.cpp
-    src/io/png.cpp
-    src/io/ppm.cpp
     src/io/scene_file.cpp
-    src/math/transform.cpp
     src/render/integrator.cpp
     src/render/parallel.cpp
     src/render/renderer.cpp
-    src/render/shading.cpp
-    src/sampling/rng.cpp
-    src/sampling/sampler.cpp
     src/scene/camera.cpp
-    src/scene/presets.cpp
     src/scene/scene.cpp
+    src/scene/shape.cpp
     src/scene/texture.cpp
 )
 target_include_directories(lumentrace_core PUBLIC src)
@@ -80,13 +71,13 @@ target_link_libraries(lumentrace_core
 )
 lumentrace_set_defaults(lumentrace_core)
 
-add_executable(lumentrace src/app/main.cpp)
+add_executable(lumentrace src/main.cpp)
 # On Windows the manifest lets a path have any characters. A MinGW linker takes
 # it as a resource.
 if(MSVC)
-    target_sources(lumentrace PRIVATE src/app/lumentrace.manifest)
+    target_sources(lumentrace PRIVATE src/lumentrace.manifest)
 elseif(WIN32)
-    target_sources(lumentrace PRIVATE src/app/lumentrace.rc)
+    target_sources(lumentrace PRIVATE src/lumentrace.rc)
 endif()
 target_link_libraries(lumentrace PRIVATE lumentrace_core)
 lumentrace_set_defaults(lumentrace)
@@ -112,14 +103,23 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_shapes.cpp
         tests/test_texture.cpp
     )
-    target_link_libraries(lumentrace_tests PRIVATE lumentrace_core)
-    target_compile_definitions(lumentrace_tests PRIVATE
-        LUMENTRACE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
-        LUMENTRACE_SCENE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenes"
-        LUMENTRACE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-output"
-    )
-    lumentrace_set_defaults(lumentrace_tests)
+
+    # The render test compares a picture of every scene with the one that Blender made
+    # of it. A debug build takes minutes to render them, so only optimised builds run it.
+    add_executable(lumentrace_reference_test tests/test_main.cpp tests/test_reference.cpp)
+
+    foreach(target lumentrace_tests lumentrace_reference_test)
+        target_link_libraries(${target} PRIVATE lumentrace_core)
+        target_compile_definitions(${target} PRIVATE
+            LUMENTRACE_SCENE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenes"
+            LUMENTRACE_REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/reference"
+            LUMENTRACE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-output"
+        )
+        lumentrace_set_defaults(${target})
+    endforeach()
     add_test(NAME unit COMMAND lumentrace_tests)
+    add_test(NAME reference COMMAND lumentrace_reference_test
+        CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
 
     # Run the real executable once per behaviour that main() owns.
     add_test(NAME cli.help COMMAND lumentrace --help)
@@ -131,8 +131,8 @@ if(LUMENTRACE_BUILD_TESTS)
     add_test(NAME cli.render
         COMMAND "${CMAKE_COMMAND}"
             "-Drenderer=$<TARGET_FILE:lumentrace>"
-            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-render-$<CONFIG>.ppm"
-            "-Dgolden=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/shapes-64.ppm"
+            "-Dscene=${CMAKE_CURRENT_SOURCE_DIR}/scenes/shapes.json"
+            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-render-$<CONFIG>.png"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_render.cmake"
     )
 
@@ -140,8 +140,8 @@ if(LUMENTRACE_BUILD_TESTS)
     add_test(NAME cli.unicode_path
         COMMAND "${CMAKE_COMMAND}"
             "-Drenderer=$<TARGET_FILE:lumentrace>"
-            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-图像-ñ-$<CONFIG>.ppm"
-            "-Dgolden=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/shapes-64.ppm"
+            "-Dscene=${CMAKE_CURRENT_SOURCE_DIR}/scenes/shapes.json"
+            "-Dimage=${CMAKE_CURRENT_BINARY_DIR}/cli-图像-ñ-$<CONFIG>.png"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_render.cmake"
     )
 endif()

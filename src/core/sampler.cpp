@@ -1,0 +1,103 @@
+#include "core/sampler.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+
+namespace lt {
+namespace {
+
+// In the order of SamplePattern.
+constexpr std::array<std::string_view, 3> pattern_names{"grid", "jittered", "random"};
+
+}  // namespace
+
+Rng::Rng(std::uint64_t seed, std::uint64_t stream)
+    : increment_((stream << 1) | 1)
+{
+    next();
+    state_ += seed;
+    next();
+}
+
+std::uint32_t Rng::next()
+{
+    const std::uint64_t state = state_;
+    state_ = state * 6364136223846793005u + increment_;
+    const auto shifted = static_cast<std::uint32_t>(((state >> 18) ^ state) >> 27);
+    return std::rotr(shifted, static_cast<int>(state >> 59));
+}
+
+double Rng::uniform()
+{
+    return next() / 4294967296.0;
+}
+
+std::uint64_t mix_bits(std::uint64_t bits)
+{
+    bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9u;
+    bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebu;
+    return bits ^ (bits >> 31);
+}
+
+std::span<const std::string_view> sample_pattern_names()
+{
+    return pattern_names;
+}
+
+SamplePattern parse_sample_pattern(std::string_view name)
+{
+    const auto found = std::find(pattern_names.begin(), pattern_names.end(), name);
+    if (found == pattern_names.end()) {
+        throw std::invalid_argument("Unknown sample pattern '" + std::string{name} + "'");
+    }
+    return static_cast<SamplePattern>(found - pattern_names.begin());
+}
+
+int grid_side(int samples)
+{
+    if (samples < 1) {
+        return 0;
+    }
+
+    // The square of the side of the largest number does not fit into an int.
+    const std::int64_t side = std::lround(std::sqrt(samples));
+    return side * side == samples ? static_cast<int>(side) : 0;
+}
+
+Vec2 unit_square_to_unit_disk(double x, double y)
+{
+    // The same point in the square from -1 to 1, whose centre is the centre of the disk.
+    const double a = 2.0 * x - 1.0;
+    const double b = 2.0 * y - 1.0;
+    if (a == 0.0 && b == 0.0) {
+        return {};
+    }
+
+    // The larger of the two is the radius, and the other says how far along a quarter
+    // of the circle the angle is.
+    constexpr double eighth_turn = std::numbers::pi / 4.0;
+    if (std::abs(a) > std::abs(b)) {
+        const double radius = a;
+        const double angle = eighth_turn * (b / a);  // From the x axis.
+        return {radius * std::cos(angle), radius * std::sin(angle)};
+    }
+    const double radius = b;
+    const double angle = eighth_turn * (a / b);  // From the y axis.
+    return {radius * std::sin(angle), radius * std::cos(angle)};
+}
+
+void Sampler::shuffle(std::vector<int>& numbers)
+{
+    // Choose each from those that are left.
+    for (auto next = numbers.begin(); next != numbers.end(); ++next) {
+        const double left = static_cast<double>(numbers.end() - next);
+        std::iter_swap(next, next + static_cast<std::ptrdiff_t>(rng_.uniform() * left));
+    }
+}
+
+}  // namespace lt

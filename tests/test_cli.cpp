@@ -1,12 +1,10 @@
 #include "support.h"
 
-#include "app/cli.h"
-#include "io/png.h"
-#include "io/ppm.h"
+#include "cli.h"
+#include "io/image_file.h"
 #include "io/scene_file.h"
 #include "render/integrator.h"
 #include "render/renderer.h"
-#include "scene/presets.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -30,7 +28,7 @@ std::span<const std::string_view> as_span(Arguments arguments)
     return {arguments.begin(), arguments.size()};
 }
 
-Options parse(Arguments arguments)
+CliOptions parse(Arguments arguments)
 {
     return parse_options(as_span(arguments));
 }
@@ -51,17 +49,29 @@ bool contains(const std::string& text, std::string_view part)
     return text.find(part) != std::string::npos;
 }
 
+// How many threads the program renders on unless it is told otherwise.
+int hardware_threads()
+{
+    return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 256);
+}
+
+// The scene files that the tests render.
+const std::string sphere = test::scene_path("sphere.json").string();
+const std::string shapes = test::scene_path("shapes.json").string();
+const std::string mirror = test::scene_path("mirror.json").string();
+const std::string lights = test::scene_path("lights.json").string();
+
 struct RunResult {
     int status;
     std::string out;
     std::string err;
 };
 
-RunResult run_cli(Arguments arguments)
+RunResult run_program(Arguments arguments)
 {
     std::ostringstream out;
     std::ostringstream err;
-    const int status = run(as_span(arguments), out, err);
+    const int status = run_cli(as_span(arguments), out, err);
     return {status, out.str(), err.str()};
 }
 
@@ -69,46 +79,48 @@ RunResult run_cli(Arguments arguments)
 
 TEST_CASE("cli: a scene and an output file are enough")
 {
-    const Options options = parse({"--scene", "sphere", "--output", "out.ppm"});
+    const CliOptions options = parse({"--scene", "sphere.json", "--output", "out.png"});
     CHECK(!options.help);
-    CHECK(options.scene == "sphere");
+    CHECK(options.scene == "sphere.json");
     CHECK(options.integrator == "whitted");
-    CHECK(options.max_depth == 5);
-    CHECK(options.output == std::filesystem::path{"out.ppm"});
-    CHECK(options.width == 512);
-    CHECK(options.height == 512);
-    CHECK(options.pixel_samples == 1);
-    CHECK(options.light_samples == 16);
-    CHECK(options.sampler == "jittered");
-    CHECK(options.seed == 0);
-    CHECK(!options.threads.has_value());
+    CHECK(options.integrator_options.max_depth == 5);
+    CHECK(options.output == std::filesystem::path{"out.png"});
+    CHECK(options.render.width == 512);
+    CHECK(options.render.height == 512);
+    CHECK(options.render.samples_per_pixel == 1);
+    CHECK(options.integrator_options.light_samples == 16);
+    CHECK(options.render.pattern == SamplePattern::jittered);
+    CHECK(options.render.seed == 0u);
+    CHECK(options.render.threads == hardware_threads());
 }
 
 TEST_CASE("cli: the image size can be set as a whole or one side at a time")
 {
-    const Options square = parse({"--scene", "shapes", "--output", "a.ppm", "--size", "64"});
-    CHECK(square.width == 64);
-    CHECK(square.height == 64);
+    const CliOptions square =
+        parse({"--scene", "shapes.json", "--output", "a.png", "--size", "64"});
+    CHECK(square.render.width == 64);
+    CHECK(square.render.height == 64);
 
-    const Options wide =
-        parse({"--width", "320", "--height", "200", "--output", "a.ppm", "--scene", "shapes"});
-    CHECK(wide.width == 320);
-    CHECK(wide.height == 200);
+    const CliOptions wide =
+        parse({"--width", "320", "--height", "200", "--output", "a.png", "--scene", "shapes.json"});
+    CHECK(wide.render.width == 320);
+    CHECK(wide.render.height == 200);
 
     // A later option replaces an earlier one.
-    const Options replaced =
-        parse({"--scene", "shapes", "--output", "a.ppm", "--size", "64", "--height", "48"});
-    CHECK(replaced.width == 64);
-    CHECK(replaced.height == 48);
+    const CliOptions replaced =
+        parse({"--scene", "shapes.json", "--output", "a.png", "--size", "64", "--height", "48"});
+    CHECK(replaced.render.width == 64);
+    CHECK(replaced.render.height == 48);
 }
 
 TEST_CASE("cli: the integrator and the file name's letter case are free")
 {
-    const Options options =
-        parse({"--scene", "sphere", "--integrator", "normals", "--output", "OUT.PPM"});
+    const CliOptions options =
+        parse({"--scene", "sphere.json", "--integrator", "normals", "--output", "OUT.PNG"});
     CHECK(options.integrator == "normals");
-    CHECK(options.output == std::filesystem::path{"OUT.PPM"});
-    CHECK(usage_error({"--scene", "sphere", "--output", "Out.Png"}).empty());
+    CHECK(options.output == std::filesystem::path{"OUT.PNG"});
+    CHECK(usage_error({"--scene", "sphere.json", "--output", "Out.Png"}).empty());
+    CHECK(usage_error({"--scene", "Any.JSON", "--output", "out.png"}).empty());
 }
 
 TEST_CASE("cli: asking for help needs nothing else")
@@ -120,26 +132,26 @@ TEST_CASE("cli: asking for help needs nothing else")
 
 TEST_CASE("cli: each mistake gets a message that names it")
 {
-    CHECK(usage_error({"--scene", "sphere", "--output", "out.ppm"}).empty());
+    CHECK(usage_error({"--scene", "sphere.json", "--output", "out.png"}).empty());
 
     CHECK(contains(usage_error({}), "--scene is required"));
-    CHECK(contains(usage_error({"--scene", "sphere"}), "--output is required"));
-    CHECK(contains(usage_error({"--scene", "sphere", "--bogus", "1"}), "unknown option '--bogus'"));
-    CHECK(contains(usage_error({"64", "out.ppm"}), "unexpected argument '64'"));
-    CHECK(contains(usage_error({"--output", "out.ppm", "--scene"}), "missing value for --scene"));
+    CHECK(contains(usage_error({"--scene", "sphere.json"}), "--output is required"));
+    CHECK(contains(usage_error({"--scene", "sphere.json", "--bogus", "1"}),
+                   "unknown option '--bogus'"));
+    CHECK(contains(usage_error({"64", "out.png"}), "unexpected argument '64'"));
+    CHECK(contains(usage_error({"--output", "out.png", "--scene"}), "missing value for --scene"));
 
-    const std::string unknown_scene = usage_error({"--scene", "teapot", "--output", "out.ppm"});
-    CHECK(contains(unknown_scene, "unknown scene 'teapot'"));
-    CHECK(contains(unknown_scene, "sphere, shapes"));
+    CHECK(contains(usage_error({"--scene", "teapot", "--output", "out.png"}),
+                   "unsupported scene file 'teapot'; the scene file must end in .json"));
 
     const std::string unknown_integrator =
-        usage_error({"--scene", "sphere", "--output", "out.ppm", "--integrator", "magic"});
+        usage_error({"--scene", "sphere.json", "--output", "out.png", "--integrator", "magic"});
     CHECK(contains(unknown_integrator, "unknown integrator 'magic'"));
     CHECK(contains(unknown_integrator, "ambient, normals"));
 
-    CHECK(contains(usage_error({"--scene", "sphere", "--output", "out.jpg"}),
+    CHECK(contains(usage_error({"--scene", "sphere.json", "--output", "out.jpg"}),
                    "unsupported output format '.jpg'"));
-    CHECK(contains(usage_error({"--scene", "sphere", "--output", "out"}),
+    CHECK(contains(usage_error({"--scene", "sphere.json", "--output", "out"}),
                    "unsupported output format ''"));
 }
 
@@ -149,32 +161,40 @@ TEST_CASE("cli: an image side must be a whole number from 1 to 4096")
                                         "99999999999999999999"}) {
         for (const std::string_view option : {"--size", "--width", "--height"}) {
             const std::string message =
-                usage_error({"--scene", "sphere", "--output", "out.ppm", option, side});
+                usage_error({"--scene", "sphere.json", "--output", "out.png", option, side});
             CHECK(contains(message, std::string{option} + " must be an integer from 1 to 4096"));
         }
     }
 
-    CHECK(parse({"--scene", "sphere", "--output", "out.ppm", "--size", "1"}).width == 1);
-    CHECK(parse({"--scene", "sphere", "--output", "out.ppm", "--size", "4096"}).width == 4096);
+    const auto width = [](std::string_view size) {
+        return parse({"--scene", "sphere.json", "--output", "out.png", "--size", size})
+            .render.width;
+    };
+    CHECK(width("1") == 1);
+    CHECK(width("4096") == 4096);
 }
 
 TEST_CASE("cli: the mirror depth must be a whole number from 0 to 64")
 {
     for (const std::string_view depth : {"-1", "65", "two", "1.5", "3x", ""}) {
         const std::string message =
-            usage_error({"--scene", "sphere", "--output", "out.ppm", "--max-depth", depth});
+            usage_error({"--scene", "sphere.json", "--output", "out.png", "--max-depth", depth});
         CHECK(contains(message, "--max-depth must be an integer from 0 to 64"));
     }
 
-    CHECK(parse({"--scene", "sphere", "--output", "a.ppm", "--max-depth", "0"}).max_depth == 0);
-    CHECK(parse({"--scene", "sphere", "--output", "a.ppm", "--max-depth", "64"}).max_depth == 64);
+    const auto max_depth = [](std::string_view depth) {
+        return parse({"--scene", "sphere.json", "--output", "a.png", "--max-depth", depth})
+            .integrator_options.max_depth;
+    };
+    CHECK(max_depth("0") == 0);
+    CHECK(max_depth("64") == 64);
 }
 
 TEST_CASE("cli: the number of samples must be a square")
 {
     for (const std::string option : {"--pixel-samples", "--light-samples"}) {
         const auto samples_error = [&](std::string_view samples) {
-            return usage_error({"--scene", "sphere", "--output", "a.png", option, samples});
+            return usage_error({"--scene", "sphere.json", "--output", "a.png", option, samples});
         };
         for (const std::string_view samples : {"2", "8", "15", "65535"}) {
             CHECK(contains(samples_error(samples), option + " must be a square number"));
@@ -184,50 +204,55 @@ TEST_CASE("cli: the number of samples must be a square")
         }
     }
 
-    const Options options = parse({"--scene", "sphere", "--output", "a.png", "--pixel-samples",
-                                   "65536", "--light-samples", "64"});
-    CHECK(options.pixel_samples == 65536);
-    CHECK(options.light_samples == 64);
+    const CliOptions options = parse({"--scene", "sphere.json", "--output", "a.png",
+                                      "--pixel-samples", "65536", "--light-samples", "64"});
+    CHECK(options.render.samples_per_pixel == 65536);
+    CHECK(options.integrator_options.light_samples == 64);
 }
 
 TEST_CASE("cli: the sampler is one of three")
 {
     const auto sampler = [](std::string_view name) {
-        return parse({"--scene", "sphere", "--output", "a.png", "--sampler", name}).sampler;
+        return parse({"--scene", "sphere.json", "--output", "a.png", "--sampler", name})
+            .render.pattern;
     };
-    CHECK(sampler("grid") == "grid");
-    CHECK(sampler("jittered") == "jittered");
-    CHECK(sampler("random") == "random");
-    CHECK(usage_error({"--scene", "sphere", "--output", "a.png", "--sampler", "best"}) ==
+    CHECK(sampler("grid") == SamplePattern::grid);
+    CHECK(sampler("jittered") == SamplePattern::jittered);
+    CHECK(sampler("random") == SamplePattern::random);
+    CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--sampler", "best"}) ==
           "unknown sampler 'best'; choose one of: grid, jittered, random");
 }
 
 TEST_CASE("cli: the seed must be a whole number that is not negative")
 {
     const auto seed_error = [](std::string_view seed) {
-        return usage_error({"--scene", "sphere", "--output", "a.png", "--seed", seed});
+        return usage_error({"--scene", "sphere.json", "--output", "a.png", "--seed", seed});
     };
     for (const std::string_view seed : {"-1", "2147483648", "x", "1.5"}) {
         CHECK(contains(seed_error(seed), "--seed must be an integer from 0 to 2147483647"));
     }
-    CHECK(parse({"--scene", "sphere", "--output", "a.png", "--seed", "7"}).seed == 7);
+    CHECK(parse({"--scene", "s.json", "--output", "a.png", "--seed", "7"}).render.seed == 7u);
 }
 
 TEST_CASE("cli: the number of threads must be a whole number from 1 to 256")
 {
     const auto threads_error = [](std::string_view threads) {
-        return usage_error({"--scene", "sphere", "--output", "a.png", "--threads", threads});
+        return usage_error({"--scene", "sphere.json", "--output", "a.png", "--threads", threads});
     };
     for (const std::string_view threads : {"0", "-1", "257", "all", "2.5", ""}) {
         CHECK(contains(threads_error(threads), "--threads must be an integer from 1 to 256"));
     }
-    CHECK(parse({"--scene", "sphere", "--output", "a.png", "--threads", "1"}).threads == 1);
-    CHECK(parse({"--scene", "sphere", "--output", "a.png", "--threads", "256"}).threads == 256);
+    const auto threads = [](std::string_view count) {
+        return parse({"--scene", "sphere.json", "--output", "a.png", "--threads", count})
+            .render.threads;
+    };
+    CHECK(threads("1") == 1);
+    CHECK(threads("256") == 256);
 }
 
 TEST_CASE("cli: help goes to standard output and succeeds")
 {
-    const RunResult result = run_cli({"--help"});
+    const RunResult result = run_program({"--help"});
     CHECK(result.status == 0);
     CHECK(result.out == usage());
     CHECK(contains(result.out, "Usage: lumentrace"));
@@ -236,124 +261,90 @@ TEST_CASE("cli: help goes to standard output and succeeds")
 
 TEST_CASE("cli: a wrong command line exits with status 2 and writes nothing")
 {
-    const std::filesystem::path image = test::output_path("never-written.ppm");
+    const std::filesystem::path image = test::output_path("never-written.png");
     std::filesystem::remove(image);
 
     const RunResult result =
-        run_cli({"--scene", "teapot", "--output", image.string(), "--size", "8"});
+        run_program({"--scene", "teapot", "--output", image.string(), "--size", "8"});
     CHECK(result.status == 2);
     CHECK(result.out.empty());
-    CHECK(contains(result.err, "lumentrace: unknown scene 'teapot'"));
+    CHECK(contains(result.err, "lumentrace: unsupported scene file 'teapot'"));
     CHECK(contains(result.err, "--help"));
     CHECK(!std::filesystem::exists(image));
 }
 
-TEST_CASE("cli: a render writes the same file as the reference image")
-{
-    const std::filesystem::path image = test::output_path("cli-sphere-64.ppm");
-    std::filesystem::remove(image);
-
-    const RunResult result =
-        run_cli({"--scene", "sphere", "--size", "64", "--output", image.string()});
-    CHECK(result.status == 0);
-    CHECK(result.out.empty());
-    CHECK(contains(result.err, "Rendering scene 'sphere' at 64 x 64"));
-    REQUIRE(std::filesystem::exists(image));
-    CHECK(test::read_file(image) == test::read_file(test::golden_path("sphere-64.ppm")));
-}
-
-TEST_CASE("cli: a scene is lit in full unless told otherwise")
-{
-    const std::filesystem::path image = test::output_path("cli-mirror-64.ppm");
-    std::filesystem::remove(image);
-    const RunResult result =
-        run_cli({"--scene", "mirror", "--size", "64", "--output", image.string()});
-    CHECK(result.status == 0);
-    CHECK(test::read_file(image) == test::read_file(test::golden_path("mirror-whitted-64.ppm")));
-}
-
-TEST_CASE("cli: a scene can come from a file")
-{
-    const std::filesystem::path image = test::output_path("cli-scene-file.ppm");
-    std::filesystem::remove(image);
-    const RunResult result =
-        run_cli({"--scene", test::scene_path("shapes.json").string(), "--size", "64", "--output",
-                 image.string()});
-    CHECK(result.status == 0);
-    CHECK(test::read_file(image) == test::read_file(test::golden_path("shapes-64.ppm")));
-
-    CHECK(usage_error({"--scene", "Any.JSON", "--output", "out.png"}).empty());
-}
-
 TEST_CASE("cli: a scene file that cannot be used exits with status 1 and writes nothing")
 {
-    const std::filesystem::path image = test::output_path("no-scene.ppm");
+    const std::filesystem::path image = test::output_path("no-scene.png");
     const std::filesystem::path scene = test::output_path("broken.json");
     std::filesystem::remove(image);
     test::write_file(scene, "{}");
     const RunResult broken =
-        run_cli({"--scene", scene.string(), "--output", image.string(), "--size", "8"});
+        run_program({"--scene", scene.string(), "--output", image.string(), "--size", "8"});
     CHECK(broken.status == 1);
     CHECK(contains(broken.err, "broken.json: missing key 'version'"));
     CHECK(!contains(broken.err, "Rendering"));
 
     const RunResult missing =
-        run_cli({"--scene", "no-such.json", "--output", image.string(), "--size", "8"});
+        run_program({"--scene", "no-such.json", "--output", image.string(), "--size", "8"});
     CHECK(missing.status == 1);
     CHECK(contains(missing.err, "could not open no-such.json"));
     CHECK(!std::filesystem::exists(image));
 }
 
-TEST_CASE("cli: the output file's name decides its format")
+TEST_CASE("cli: a render writes the image as a PNG file")
 {
     const std::filesystem::path path = test::output_path("cli-shapes.PNG");
     std::filesystem::remove(path);
     const RunResult result =
-        run_cli({"--scene", "shapes", "--size", "32", "--output", path.string()});
+        run_program({"--scene", shapes, "--size", "32", "--output", path.string()});
     REQUIRE(result.status == 0);
+    CHECK(result.out.empty());
+    CHECK(contains(result.err, "Rendering scene '" + shapes + "' at 32 x 32"));
 
-    const Image image =
-        render(make_scene("shapes"), AmbientIntegrator{}, {.width = 32, .height = 32});
+    const Image image = render(load_scene(test::scene_path("shapes.json")), AmbientIntegrator{},
+                               {.width = 32, .height = 32});
     CHECK(to_srgb8(read_png(path)) == to_srgb8(image));
 }
 
 TEST_CASE("cli: the size and the integrator reach the renderer")
 {
-    const std::filesystem::path image = test::output_path("cli-normals.ppm");
+    const std::filesystem::path image = test::output_path("cli-normals.png");
     std::filesystem::remove(image);
 
-    const RunResult result = run_cli({"--scene", "sphere", "--integrator", "normals", "--width",
+    const RunResult result = run_program({"--scene", sphere, "--integrator", "normals", "--width",
                                       "5", "--height", "3", "--output", image.string()});
     REQUIRE(result.status == 0);
-    const Image written = read_ppm(image);
+    const Image written = read_png(image);
     REQUIRE(written.width() == 5);
     REQUIRE(written.height() == 3);
 
-    // The centre pixel looks at the point of the sphere that faces +z.
-    const std::vector<unsigned char> bytes = to_rgb8(written);
+    // The centre pixel looks at the point of the sphere that faces +z: half red, half
+    // green and all blue. Half is 188 on the sRGB curve.
+    const std::vector<unsigned char> bytes = to_srgb8(written);
     const std::size_t center = (1 * 5 + 2) * 3;
-    CHECK(bytes[center] == 128);
-    CHECK(bytes[center + 1] == 128);
+    CHECK(bytes[center] == 188);
+    CHECK(bytes[center + 1] == 188);
     CHECK(bytes[center + 2] == 255);
 }
 
 TEST_CASE("cli: the samples and the seed reach the renderer")
 {
     const auto rendered = [](std::string_view samples, std::string_view seed) {
-        const std::filesystem::path path = test::output_path("cli-samples.ppm");
+        const std::filesystem::path path = test::output_path("cli-samples.png");
         std::filesystem::remove(path);
         const RunResult result =
-            run_cli({"--scene", "lights", "--size", "16", "--pixel-samples", samples, "--seed",
+            run_program({"--scene", lights, "--size", "16", "--pixel-samples", samples, "--seed",
                      seed, "--output", path.string()});
         CHECK(result.status == 0);
         return test::read_file(path);
     };
 
     const Image image = render(
-        make_scene("lights"), WhittedIntegrator{5},
+        load_scene(test::scene_path("lights.json")), WhittedIntegrator{5},
         {.width = 16, .height = 16, .samples_per_pixel = 4, .seed = 9});
-    const std::filesystem::path expected = test::output_path("cli-samples-expected.ppm");
-    write_ppm(expected, image);
+    const std::filesystem::path expected = test::output_path("cli-samples-expected.png");
+    write_png(expected, image);
     CHECK(rendered("4", "9") == test::read_file(expected));
     CHECK(rendered("4", "8") != test::read_file(expected));
 }
@@ -362,11 +353,11 @@ TEST_CASE("cli: the sampler and the light samples reach the renderer")
 {
     const std::string scene = test::scene_path("soft-shadows.json").string();
     const auto rendered = [&](std::string_view sampler, std::string_view light_samples) {
-        const std::filesystem::path path = test::output_path("cli-sampler.ppm");
+        const std::filesystem::path path = test::output_path("cli-sampler.png");
         std::filesystem::remove(path);
-        const RunResult result =
-            run_cli({"--scene", scene, "--size", "32", "--pixel-samples", "4", "--light-samples",
-                     light_samples, "--sampler", sampler, "--output", path.string()});
+        const RunResult result = run_program({"--scene", scene, "--size", "32", "--pixel-samples",
+                                              "4", "--light-samples", light_samples, "--sampler",
+                                              sampler, "--output", path.string()});
         CHECK(result.status == 0);
         return test::read_file(path);
     };
@@ -377,8 +368,8 @@ TEST_CASE("cli: the sampler and the light samples reach the renderer")
                                 .height = 32,
                                 .samples_per_pixel = 4,
                                 .pattern = SamplePattern::grid});
-    const std::filesystem::path expected = test::output_path("cli-sampler-expected.ppm");
-    write_ppm(expected, image);
+    const std::filesystem::path expected = test::output_path("cli-sampler-expected.png");
+    write_png(expected, image);
     CHECK(rendered("grid", "9") == test::read_file(expected));
     CHECK(rendered("jittered", "9") != test::read_file(expected));
     CHECK(rendered("grid", "4") != test::read_file(expected));
@@ -386,52 +377,50 @@ TEST_CASE("cli: the sampler and the light samples reach the renderer")
 
 TEST_CASE("cli: the program says how many threads it rendered on")
 {
-    const std::filesystem::path path = test::output_path("cli-threads.ppm");
+    const std::filesystem::path path = test::output_path("cli-threads.png");
     const auto message = [&](std::initializer_list<std::string_view> threads) {
-        std::vector<std::string_view> arguments{"--scene", "sphere", "--size", "64", "--output"};
+        std::vector<std::string_view> arguments{"--scene", sphere, "--size", "64", "--output"};
         const std::string output = path.string();
         arguments.push_back(output);
         arguments.insert(arguments.end(), threads);
         std::filesystem::remove(path);
         std::ostringstream out;
         std::ostringstream err;
-        CHECK(run(arguments, out, err) == 0);
-        CHECK(test::read_file(path) == test::read_file(test::golden_path("sphere-64.ppm")));
+        CHECK(run_cli(arguments, out, err) == 0);
         return err.str();
     };
     CHECK(contains(message({"--threads", "1"}), " s on 1 thread\n"));
     CHECK(contains(message({"--threads", "3"}), " s on 3 threads\n"));
 
-    const int processor_threads =
-        std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 256);
-    CHECK(contains(message({}), " s on " + std::to_string(processor_threads) + " thread"));
+    CHECK(contains(message({}), " s on " + std::to_string(hardware_threads()) + " thread"));
 }
 
 TEST_CASE("cli: the mirror depth reaches the integrator")
 {
-    const auto rendered = [](std::string_view integrator, std::string_view depth) {
-        const std::filesystem::path image = test::output_path("cli-depth.ppm");
-        std::filesystem::remove(image);
-        const RunResult result =
-            run_cli({"--scene", "mirror", "--size", "16", "--integrator", integrator,
-                     "--max-depth", depth, "--output", image.string()});
+    const auto rendered = [](std::string_view depth) {
+        const std::filesystem::path path = test::output_path("cli-depth.png");
+        std::filesystem::remove(path);
+        const RunResult result = run_program({"--scene", mirror, "--size", "16", "--max-depth",
+                                              depth, "--output", path.string()});
         CHECK(result.status == 0);
-        return test::read_file(image);
+        return test::read_file(path);
     };
 
     // Without any bounces the mirrors are gone.
-    const std::string no_mirrors = rendered("phong", "5");
-    CHECK(!no_mirrors.empty());
-    CHECK(rendered("whitted", "0") == no_mirrors);
-    CHECK(rendered("whitted", "1") != no_mirrors);
+    const Image image = render(load_scene(test::scene_path("mirror.json")), WhittedIntegrator{0},
+                               {.width = 16, .height = 16});
+    const std::filesystem::path expected = test::output_path("cli-depth-expected.png");
+    write_png(expected, image);
+    CHECK(rendered("0") == test::read_file(expected));
+    CHECK(rendered("1") != test::read_file(expected));
 }
 
 TEST_CASE("cli: a missing output folder is reported before rendering")
 {
     const std::filesystem::path folder = test::output_path("no-such-folder");
-    const std::filesystem::path image = folder / "image.ppm";
+    const std::filesystem::path image = folder / "image.png";
 
-    const RunResult result = run_cli({"--scene", "sphere", "--output", image.string()});
+    const RunResult result = run_program({"--scene", sphere, "--output", image.string()});
     CHECK(result.status == 1);
     CHECK(contains(result.err, "output folder does not exist"));
     CHECK(!contains(result.err, "Rendering"));

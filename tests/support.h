@@ -2,29 +2,22 @@
 
 #include "check.h"
 
-#include "image/image.h"
-#include "io/ppm.h"
-#include "math/color.h"
-#include "math/vec3.h"
+#include "core/image.h"
+#include "core/sampler.h"
+#include "core/vec.h"
 #include "render/integrator.h"
-#include "sampling/sampler.h"
 
-#include <algorithm>
 #include <cmath>
-#include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace test {
 
-inline constexpr double infinity = std::numeric_limits<double>::infinity();
+using lt::infinity;
 
 inline bool same_pixels(const lt::Image& a, const lt::Image& b)
 {
@@ -70,12 +63,6 @@ inline void expect_color(lt::Color actual, lt::Color expected, const char* file,
     }
 }
 
-// A reference image checked into tests/golden.
-inline std::filesystem::path golden_path(std::string_view name)
-{
-    return std::filesystem::path{LUMENTRACE_GOLDEN_DIR} / name;
-}
-
 // A file in the scenes folder.
 inline std::filesystem::path scene_path(std::string_view name)
 {
@@ -103,61 +90,8 @@ inline void write_file(const std::filesystem::path& path, const std::string& con
     output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
 }
 
-struct ImageDifference {
-    std::size_t differing_pixels = 0;
-    int largest_channel_difference = 0;  // In 8-bit steps.
-};
-
-// Both buffers hold three bytes per pixel and have the same size.
-inline ImageDifference compare_rgb8(const std::vector<unsigned char>& actual,
-                                    const std::vector<unsigned char>& expected)
-{
-    ImageDifference difference;
-    for (std::size_t i = 0; i + 2 < actual.size(); i += 3) {
-        int largest = 0;
-        for (std::size_t channel = 0; channel < 3; ++channel) {
-            largest = std::max(largest, std::abs(actual[i + channel] - expected[i + channel]));
-        }
-        if (largest != 0) {
-            ++difference.differing_pixels;
-        }
-        difference.largest_channel_difference =
-            std::max(difference.largest_channel_difference, largest);
-    }
-    return difference;
-}
-
-// Compare a render with a reference image. Up to allowed_pixels pixels may
-// differ, each by at most allowed_step 8-bit steps. On failure the render is
-// saved next to the other test output so the two can be looked at.
-inline void expect_golden(const lt::Image& image, std::string_view golden_name,
-                          std::size_t allowed_pixels, int allowed_step, const char* file, int line)
-{
-    const lt::Image golden = lt::read_ppm(golden_path(golden_name));
-    if (golden.width() != image.width() || golden.height() != image.height()) {
-        check::fail(file, line, "render and " + std::string{golden_name} + " differ in size");
-        return;
-    }
-
-    const ImageDifference difference = compare_rgb8(lt::to_rgb8(image), lt::to_rgb8(golden));
-    if (difference.differing_pixels > allowed_pixels ||
-        difference.largest_channel_difference > allowed_step) {
-        const std::filesystem::path saved = output_path("actual-" + std::string{golden_name});
-        lt::write_ppm(saved, image);
-        std::ostringstream message;
-        message << "render differs from " << golden_name << ": " << difference.differing_pixels
-                << " pixels, largest step " << difference.largest_channel_difference
-                << "; saved as " << saved.string();
-        check::fail(file, line, message.str());
-    }
-}
-
 }  // namespace test
 
 // The colour's channels must be the three values given after it.
 #define CHECK_COLOR(actual, ...) \
     test::expect_color((actual), lt::Color{__VA_ARGS__}, __FILE__, __LINE__)
-
-// The render must equal the reference image byte for byte.
-#define CHECK_GOLDEN(image, golden_name) \
-    test::expect_golden((image), (golden_name), 0, 0, __FILE__, __LINE__)
