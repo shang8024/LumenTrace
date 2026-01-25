@@ -606,6 +606,7 @@ TEST_CASE("scene file: the files in the scenes folder match their reference imag
         {"glass.json", "whitted", "glass-whitted-64.ppm"},
         {"soft-shadows.json", "whitted", "soft-shadows-whitted-64.ppm"},
         {"depth-of-field.json", "whitted", "depth-of-field-whitted-16-samples-64.ppm", 16},
+        {"maps.json", "whitted", "maps-whitted-64.ppm"},
     };
     for (const auto& [file, integrator, golden, samples] : scenes) {
         const Scene scene = load_scene(test::scene_path(file));

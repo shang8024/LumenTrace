@@ -123,6 +123,16 @@ closer or farther the others are, the more they are blurred.
 lumentrace --scene scenes/depth-of-field.json --width 720 --height 480 --pixel-samples 64 --output depth-of-field.png
 ```
 
+The wall, the ground and the mirror ball are smooth. Their grooves and dents come
+from normal maps. The holes of the lantern come from an alpha map, and the lamp
+inside shines through them.
+
+![A copper lantern with holes like flowers and a dented mirror ball in front of a brick wall](docs/images/maps.png)
+
+```sh
+lumentrace --scene scenes/maps.json --width 720 --height 480 --pixel-samples 16 --output maps.png
+```
+
 ## Speed
 
 Each thread renders a tile of 16 by 16 pixels at a time. When no tile is left, it
@@ -270,7 +280,7 @@ python tools/mutation_check.py
 | `src/app` | The command line |
 | `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness and the reference images |
-| `tools` | The mutation check |
+| `tools` | The mutation check, and the script that makes the maps for `scenes/maps.json` |
 | `cmake` | The libraries the build downloads |
 | `docs` | The pictures on this page |
 
