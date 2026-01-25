@@ -51,10 +51,19 @@ int grid_side(int samples);
 // map chooses the radius and the angle so that evenly spread points stay evenly spread.
 Vec2 unit_square_to_unit_disk(double x, double y);
 
+// The direction, of unit length, in the hemisphere around +z for the point (x, y) of the
+// unit square: x is how high it is above the plane z = 0, and y is how far around the z
+// axis. Evenly spread points give evenly spread directions.
+Vec3 unit_square_to_hemisphere(double x, double y);
+
 // Chooses where samples are.
 class Sampler {
 public:
     Sampler(SamplePattern pattern, std::uint64_t seed) : pattern_(pattern), rng_(seed) {}
+
+    // A number from 0 to 1, but not 1, that chance alone decides: the pattern has no say.
+    // For what cannot be laid out ahead, such as the bounces of a path.
+    double uniform() { return rng_.uniform(); }
 
     // Call visit(x, y) for each of side * side points of the unit square.
     template <typename Visit>

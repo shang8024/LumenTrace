@@ -91,6 +91,15 @@ Vec2 unit_square_to_unit_disk(double x, double y)
     return {radius * std::sin(angle), radius * std::cos(angle)};
 }
 
+Vec3 unit_square_to_hemisphere(double x, double y)
+{
+    // A band around a sphere is as large as it is high, as Archimedes found. So the
+    // height can be any from 0 to 1, each as likely.
+    const double radius = std::sqrt(std::max(0.0, 1.0 - x * x));
+    const double angle = 2.0 * std::numbers::pi * y;
+    return {radius * std::cos(angle), radius * std::sin(angle), x};
+}
+
 void Sampler::shuffle(std::vector<int>& numbers)
 {
     // Choose each from those that are left.

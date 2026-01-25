@@ -1,0 +1,240 @@
+#include "support.h"
+
+#include "render/integrator.h"
+#include "scene/shape.h"
+#include "scene/texture.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <numbers>
+#include <stdexcept>
+
+using namespace lt;
+
+namespace {
+
+const Ray forward{{0, 0, 0}, {0, 0, -1}};
+
+// What many paths along one ray see.
+struct Estimate {
+    Color mean;
+    Color deviation;  // How far one path is from the mean: the standard deviation.
+    int paths = 0;
+};
+
+// Each path has random numbers of its own, and the seed is fixed. So a check of an
+// estimate passes always or never.
+Estimate estimate(const Integrator& integrator, const Scene& scene, const Ray& ray,
+                  int paths = 40000)
+{
+    Sampler sampler(SamplePattern::random, 1);
+    Color sum;
+    Color sum_of_squares;
+    for (int i = 0; i < paths; ++i) {
+        const Color seen = integrator.radiance(scene, ray, sampler);
+        REQUIRE(is_finite(seen) && seen.r >= 0.0 && seen.g >= 0.0 && seen.b >= 0.0);
+        sum += seen;
+        sum_of_squares += seen * seen;
+    }
+
+    const Color mean = sum * (1.0 / paths);
+    const Color variance = sum_of_squares * (1.0 / paths) - mean * mean;
+    const auto root = [](double value) { return std::sqrt(std::max(0.0, value)); };
+    return {mean, {root(variance.r), root(variance.g), root(variance.b)}, paths};
+}
+
+// The mean of so many paths is off by about deviation / sqrt(paths). It is off by four
+// times as much once in 16,000 times.
+void check_mean(const Estimate& estimate, Color expected)
+{
+    const double scale = 4.0 / std::sqrt(estimate.paths);
+    CHECK_NEAR(estimate.mean.r, expected.r, scale * estimate.deviation.r + 1e-12);
+    CHECK_NEAR(estimate.mean.g, expected.g, scale * estimate.deviation.g + 1e-12);
+    CHECK_NEAR(estimate.mean.b, expected.b, scale * estimate.deviation.b + 1e-12);
+}
+
+// A room that light cannot leave: a cube from -1 to 1 whose six walls face inward. The
+// walls are larger than the room, so that no ray slips out between two of them.
+Scene closed_room(const Material& wall)
+{
+    const Transform turns[] = {
+        Transform{},               // The wall at z = -1.
+        Transform::rotate_y(180),  // z = 1.
+        Transform::rotate_y(90),   // x = -1.
+        Transform::rotate_y(-90),  // x = 1.
+        Transform::rotate_x(-90),  // y = -1.
+        Transform::rotate_x(90),   // y = 1.
+    };
+    Scene scene;
+    for (const Transform& turn : turns) {
+        scene.add_object(std::make_unique<Quad>(turn * Transform::translate({0, 0, -1}) *
+                                                Transform::scale(2.0)),
+                         wall);
+    }
+    return scene;
+}
+
+// 1 + ratio + ratio^2 + ... + ratio^last.
+double geometric_sum(double ratio, int last)
+{
+    return (1.0 - std::pow(ratio, last + 1)) / (1.0 - ratio);
+}
+
+}  // namespace
+
+TEST_CASE("path: a ray that hits nothing sees the background")
+{
+    Scene scene;
+    scene.background = {0.2, 0.4, 0.6};
+    CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 0.2, 0.4, 0.6);
+    CHECK_COLOR(test::seen(PathIntegrator{5}, scene, forward), 0.2, 0.4, 0.6);
+}
+
+TEST_CASE("path: a surface gives off light from its front only")
+{
+    // A lamp that faces the viewer. Its surface is black, so the light of the background
+    // does not come back from either side of it.
+    Scene scene;
+    scene.background = {0.5, 0.5, 0.5};
+    scene.add_area_light(Transform::translate({0, 0, -1}), {3, 2, 1});
+    const Ray from_behind{{0, 0, -2}, {0, 0, 1}};
+    for (const int depth : {0, 5}) {
+        const PathIntegrator integrator(depth);
+        CHECK_COLOR(test::seen(integrator, scene, forward), 3, 2, 1);
+        CHECK_COLOR(test::seen(integrator, scene, from_behind), 0, 0, 0);
+    }
+}
+
+TEST_CASE("path: in even light a surface is as bright as its albedo")
+{
+    // The white furnace. Light of 1 arrives from everywhere, and a ball is never in its
+    // own way. A surface that scatters light evenly then sends back
+    //   albedo / pi * integral of cos(angle to the normal) = albedo,
+    // which is color * diffuse here: (0.9, 0.5, 0.2) * 0.8.
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+                     Material{.color = {0.9, 0.5, 0.2}, .diffuse = 0.8});
+    const PathIntegrator integrator(5);
+    const Ray near_the_rim{{0, 0, 0}, normalized(Vec3{0.9, 0, -3})};
+    for (const Ray& ray : {forward, near_the_rim}) {
+        const Estimate seen = estimate(integrator, scene, ray);
+        check_mean(seen, {0.72, 0.4, 0.16});
+
+        // A path sees 2 * albedo * cos, and the cosine is anything from 0 to 1, each as
+        // likely. So paths are albedo / sqrt(3) apart.
+        CHECK_NEAR(seen.deviation.r, 0.72 / std::sqrt(3.0), 0.01);
+    }
+}
+
+TEST_CASE("path: both sides of a flat shape scatter light")
+{
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0, -1})),
+                     Material{.color = {0.5, 0.25, 1.0}, .diffuse = 0.5});
+    const PathIntegrator integrator(5);
+    check_mean(estimate(integrator, scene, forward), {0.25, 0.125, 0.5});
+    check_mean(estimate(integrator, scene, {{0, 0, -2}, {0, 0, 1}}), {0.25, 0.125, 0.5});
+}
+
+TEST_CASE("path: only the share of a surface that is neither mirror nor glass scatters light")
+{
+    // A quarter is mirror and a quarter is glass, which send nothing back so far. Half
+    // of the light meets the rest, which scatters 0.8 of it.
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
+                     Material{.diffuse = 0.8, .reflectivity = 0.25, .transparency = 0.25});
+    check_mean(estimate(PathIntegrator{5}, scene, forward), {0.4, 0.4, 0.4});
+}
+
+TEST_CASE("path: each bounce in a closed room adds its share of the light")
+{
+    // Every wall gives off light and scatters the light of the others. What a wall sends
+    // out after no bounce is its own light, emission. Each bounce brings the light of one
+    // more round, albedo times the last. So after so many bounces it is
+    //   emission * (1 + albedo + albedo^2 + ... + albedo^bounces).
+    const Color emission{1.0, 2.0, 0.5};
+    const Color albedo{0.6, 0.4, 0.2};
+    const Scene scene =
+        closed_room(Material{.color = albedo, .diffuse = 1.0, .emission = emission});
+    for (const int bounces : {0, 1, 2, 5}) {
+        const Color expected{emission.r * geometric_sum(albedo.r, bounces),
+                             emission.g * geometric_sum(albedo.g, bounces),
+                             emission.b * geometric_sum(albedo.b, bounces)};
+        check_mean(estimate(PathIntegrator{bounces}, scene, forward), expected);
+    }
+
+    // Without a bounce there is nothing to estimate.
+    CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 1.0, 2.0, 0.5);
+}
+
+TEST_CASE("path: a hole lets its share of the paths through")
+{
+    // A red lamp that is there for a quarter, in front of a blue background. Going
+    // through a hole is not a bounce.
+    Scene scene;
+    scene.background = {0, 0, 2};
+    scene.add_object(
+        std::make_unique<Quad>(Transform::translate({0, 0, -1})),
+        Material{.diffuse = 0.0,
+                 .emission = {4, 0, 0},
+                 .alpha_map = std::make_shared<CheckerTexture>(Color{0.25, 0, 0}, Color{}, 1, 1)});
+    for (const int depth : {0, 5}) {
+        const Estimate seen = estimate(PathIntegrator{depth}, scene, forward);
+        check_mean(seen, {1.0, 0.0, 1.5});
+
+        // A path sees the lamp or the background, and not a mix of them.
+        CHECK_NEAR(seen.deviation.r, 4.0 * std::sqrt(0.25 * 0.75), 0.02);
+    }
+}
+
+TEST_CASE("path: light that a normal map sends into the surface is lost")
+{
+    // The map tilts the normal of a floor by 60 degrees, so some of the directions around
+    // it go below the floor. Of the light that a level floor would scatter, the share
+    // that is left is (1 + cos 60) / 2 = 3/4: seen along the tilted normal, the
+    // directions above the floor are half a disk and half of an ellipse that is cos 60
+    // wide.
+    const Vec3 tilted{std::sin(std::numbers::pi / 3.0), 0.0, 0.5};
+    const Color as_color{0.5 * (tilted.x + 1.0), 0.5 * (tilted.y + 1.0), 0.5 * (tilted.z + 1.0)};
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(
+        std::make_unique<Quad>(Transform::rotate_x(-90)),
+        Material{.diffuse = 0.8,
+                 .normal_map = std::make_shared<CheckerTexture>(as_color, Color{}, 1, 1)});
+    const Ray down{{0, 1, 0}, {0, -1, 0}};
+    check_mean(estimate(PathIntegrator{5}, scene, down), {0.6, 0.6, 0.6});
+}
+
+TEST_CASE("path: the random numbers decide the path")
+{
+    const Scene scene = closed_room(Material{.diffuse = 0.5, .emission = {1, 1, 1}});
+    const PathIntegrator integrator(5);
+    const auto seen_with = [&](std::uint64_t seed) {
+        Sampler sampler(SamplePattern::grid, seed);
+        return integrator.radiance(scene, forward, sampler).r;
+    };
+    CHECK(seen_with(7) == seen_with(7));
+    CHECK(seen_with(7) != seen_with(8));
+}
+
+TEST_CASE("path: the options set the depth")
+{
+    const Scene scene = closed_room(Material{.diffuse = 0.5, .emission = {1, 1, 1}});
+    CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 0}), scene, forward), 1, 1, 1);
+
+    // The same path as when the depth is given directly.
+    const Color two_bounces = test::seen(PathIntegrator{2}, scene, forward);
+    CHECK(two_bounces.r > 1.0);
+    CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 2}), scene, forward),
+                two_bounces.r, two_bounces.g, two_bounces.b);
+
+    CHECK_THROWS_AS(PathIntegrator{-1}, std::invalid_argument);
+    CHECK_THROWS_AS(make_integrator("path", {.max_depth = -1}), std::invalid_argument);
+}

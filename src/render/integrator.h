@@ -14,7 +14,8 @@ namespace lt {
 // Settings that only some integrators use.
 struct IntegratorOptions {
     // How many mirrors and glass surfaces in a row a ray can go on from. The next one
-    // is shaded as if it were neither. Must not be negative.
+    // is shaded as if it were neither. For the path tracer, how many surfaces of any kind
+    // a path can bounce off. Must not be negative.
     int max_depth = 5;
 
     // How many places on an area light light a point. Must be a square number.
@@ -66,6 +67,27 @@ private:
 
     int max_depth_;
     int light_samples_;
+};
+
+// Path tracing. A path goes from the viewer to a surface and bounces off it in a
+// direction that chance decides, again and again, and brings back the light of whatever
+// it finds on the way. So surfaces light each other, which the other integrators leave
+// out. Each call follows one path, and a pixel is the mean of many.
+//
+// Light comes from the fronts of surfaces that give it off and from the background,
+// which is all around the scene. Point lights do not shine yet, and ambient light is not
+// used: it stands in for the light that surfaces send each other. A surface scatters the
+// light that meets it evenly, in its colour (Material::diffuse); its mirror and glass
+// shares send nothing back yet. Where it has a hole, a path goes through.
+class PathIntegrator final : public Integrator {
+public:
+    // max_depth is how many surfaces a path can bounce off. Must not be negative.
+    explicit PathIntegrator(int max_depth);
+
+    Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const override;
+
+private:
+    int max_depth_;
 };
 
 // The names make_integrator accepts.

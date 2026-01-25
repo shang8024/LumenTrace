@@ -63,6 +63,29 @@ TEST_CASE("vec3: a direction is turned to one side of a surface if it goes to th
     CHECK(clamp_to_hemisphere({0, -1, 0}, up).y > 0.0);
 }
 
+TEST_CASE("vec3: a turn that takes +z to an axis keeps lengths and angles")
+{
+    const Vec3 a{0.3, -1.2, 0.5};
+    const Vec3 b{-2.0, 0.4, 1.5};
+    for (const Vec3 axis : {Vec3{0, 0, 1}, Vec3{0, 0, -1}, Vec3{1, 0, 0}, Vec3{0, -1, 0},
+                            normalized(Vec3{1, 2, 3}), normalized(Vec3{-4, 1, -1e-9}),
+                            normalized(Vec3{1e-9, -1e-9, -1})}) {
+        CHECK(nearly_equal(rotate_z_to(axis, {0, 0, 1}), axis, 1e-15));
+
+        const Vec3 turned_a = rotate_z_to(axis, a);
+        const Vec3 turned_b = rotate_z_to(axis, b);
+        CHECK_NEAR(length(turned_a), length(a), 1e-14);
+        CHECK_NEAR(dot(turned_a, turned_b), dot(a, b), 1e-14);
+
+        // It is a turn and not a mirror image: what was right-handed still is.
+        CHECK(nearly_equal(cross(rotate_z_to(axis, {1, 0, 0}), rotate_z_to(axis, {0, 1, 0})),
+                           axis, 1e-14));
+    }
+
+    // Nothing moves if the axis is +z already.
+    CHECK(nearly_equal(rotate_z_to({0, 0, 1}, a), a, 0.0));
+}
+
 TEST_CASE("color: light is filtered one channel at a time")
 {
     const Color filtered = Color{1.0, 0.5, 0.25} * Color{0.5, 0.5, 2.0};

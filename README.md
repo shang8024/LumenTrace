@@ -55,12 +55,12 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--output FILE` | Image file to write. The name ends in `.png` |
 | `--width N`, `--height N` | Image size in pixels. Both are 512 by default |
 | `--size N` | Sets the width and the height together |
-| `--pixel-samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. The default is 1, which is no anti-aliasing |
-| `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16 |
+| `--pixel-samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. With `path`, each ray is one path, and more give less noise. The default is 1, which is no anti-aliasing |
+| `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16. `path` does not use it |
 | `--sampler NAME` | Where these rays go: `grid` spaces them evenly, `jittered` (default) puts one at a random place in each cell of a grid, and `random` puts them anywhere |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
-| `--integrator NAME` | Lighting method: `ambient`, `normals` or `whitted` (default) |
-| `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. The default is 5 |
+| `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
+| `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -76,6 +76,16 @@ diffuse light, highlights and shadows from the scene's lights, and mirrors
 and glass, which `--max-depth 0` turns off. `normals` shows the direction
 each surface faces as a colour, which makes mistakes in the geometry easy to
 see.
+
+`path` is a path tracer. It follows light from the viewer back to one
+surface after another, so surfaces light each other, which `whitted` leaves
+out. It is new and does less than `whitted` so far. Light comes from area
+lights and from the background, which it takes to be all around the scene
+like a sky. Surfaces scatter that light evenly, and it goes through the
+holes of an alpha map. Mirrors, glass, highlights and point lights are still
+to come, and ambient light is not used. It lights a scene by the laws of
+physics, which `whitted` does not, so one scene file is not equally bright
+with both. A picture is noisy unless `--pixel-samples` is high.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -243,6 +253,10 @@ A unit test checks one function.
 - Glass is compared with Snell's law and Fresnel's equations. A glass ball
   must bend light to its focus, and it must be invisible when everything
   around it has one colour, because no light may be lost.
+- The path tracer is tried on cases that a formula answers. A ball in even
+  light must be as bright as its albedo. In a closed room whose walls give
+  off light, each bounce must add the share that the formula gives. The mean
+  of 40,000 paths must be within four standard errors of the answer.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

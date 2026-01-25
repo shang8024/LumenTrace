@@ -270,6 +270,61 @@ TEST_CASE("sampler: each pattern has a name")
     }
 }
 
+TEST_CASE("sampler: single numbers come by chance under every pattern")
+{
+    for (const SamplePattern pattern :
+         {SamplePattern::grid, SamplePattern::jittered, SamplePattern::random}) {
+        Sampler sampler(pattern, 1);
+        Sampler same(pattern, 1);
+        Sampler other(pattern, 2);
+        double sum = 0.0;
+        int same_as_other = 0;
+        for (int i = 0; i < 1000; ++i) {
+            const double number = sampler.uniform();
+            REQUIRE(number >= 0.0 && number < 1.0);
+            CHECK(same.uniform() == number);
+            same_as_other += other.uniform() == number ? 1 : 0;
+            sum += number;
+        }
+
+        // 1000 numbers have a mean of 1/2, give or take 0.009.
+        CHECK_NEAR(sum / 1000.0, 0.5, 0.04);
+        CHECK(same_as_other == 0);
+    }
+}
+
+TEST_CASE("hemisphere: the first number is the height and the second goes around")
+{
+    CHECK(nearly_equal(unit_square_to_hemisphere(1.0, 0.0), {0, 0, 1}, 0.0));
+    CHECK(nearly_equal(unit_square_to_hemisphere(0.0, 0.0), {1, 0, 0}, 0.0));
+    CHECK(nearly_equal(unit_square_to_hemisphere(0.0, 0.25), {0, 1, 0}, 1e-15));
+    CHECK(nearly_equal(unit_square_to_hemisphere(0.0, 0.5), {-1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(unit_square_to_hemisphere(0.6, 0.75), {0, -0.8, 0.6}, 1e-15));
+
+    for (const Vec3 point : sample_points(SamplePattern::jittered, 16)) {
+        const Vec3 direction = unit_square_to_hemisphere(point.x, point.y);
+        CHECK_NEAR(length(direction), 1.0, 1e-15);
+        CHECK(direction.z >= 0.0);
+    }
+}
+
+TEST_CASE("hemisphere: what has the same size in the square has the same size on it")
+{
+    // The square has an area of 1 and the hemisphere one of 2 pi, so everything grows
+    // by 2 pi.
+    const double step = 1e-6;
+    for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
+        for (const double y : {0.09, 0.33, 0.5, 0.82}) {
+            const Vec3 up = unit_square_to_hemisphere(x + step, y) -
+                            unit_square_to_hemisphere(x - step, y);
+            const Vec3 around = unit_square_to_hemisphere(x, y + step) -
+                                unit_square_to_hemisphere(x, y - step);
+            CHECK_NEAR(length(cross(up, around)) / (4.0 * step * step), 2.0 * std::numbers::pi,
+                       1e-5);
+        }
+    }
+}
+
 TEST_CASE("disk: squares around the centre become circles")
 {
     const double diagonal = std::sqrt(0.5);

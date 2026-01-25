@@ -160,17 +160,17 @@ std::string usage()
            "  --width N           Image width in pixels (default 512)\n"
            "  --height N          Image height in pixels (default 512)\n"
            "  --size N            Set the width and the height to N\n"
-           "  --pixel-samples N   Anti-aliasing: rays through each pixel, a square number\n"
-           "                      (default 1)\n"
+           "  --pixel-samples N   Rays through each pixel, a square number: smoother edges\n"
+           "                      and, with path, less noise (default 1)\n"
            "  --light-samples N   Soft shadows: rays to each area light, a square number\n"
            "                      (default 16)\n"
            "  --sampler NAME      Where these rays go: " + join(sample_pattern_names()) + "\n"
            "                      (default jittered)\n"
            "  --seed N            Choose other random numbers (default 0)\n"
-           "  --integrator NAME   Lighting method: " + join(integrator_names()) +
-           " (default whitted)\n"
-           "  --max-depth N       Mirrors and glass: bounces of a ray; 0 turns them off\n"
-           "                      (default 5)\n"
+           "  --integrator NAME   Lighting method: " + join(integrator_names()) + "\n"
+           "                      (default whitted)\n"
+           "  --max-depth N       Bounces of a ray: off mirrors and glass, or with path off\n"
+           "                      any surface; 0 turns them off (default 5)\n"
            "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";
 }

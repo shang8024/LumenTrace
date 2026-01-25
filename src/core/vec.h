@@ -98,4 +98,18 @@ inline Vec3 normalized(Vec3 v)
     return v * (1.0 / v_length);
 }
 
+// Turns a vector the way that takes +z to an axis of unit length. So a direction that is
+// given around +z, such as a sample of a hemisphere, comes to lie around a surface normal
+// in the same way. How far the turn goes around the axis itself is not said. Without a
+// branch, as in "Building an Orthonormal Basis, Revisited" by Duff and others (2017).
+inline Vec3 rotate_z_to(Vec3 axis, Vec3 v)
+{
+    const double sign = std::copysign(1.0, axis.z);
+    const double a = -1.0 / (sign + axis.z);
+    const double b = axis.x * axis.y * a;
+    const Vec3 x_axis{1.0 + sign * axis.x * axis.x * a, sign * b, -sign * axis.x};
+    const Vec3 y_axis{b, sign + axis.y * axis.y * a, -axis.y};
+    return x_axis * v.x + y_axis * v.y + axis * v.z;
+}
+
 }  // namespace lt

@@ -11,7 +11,7 @@
 namespace lt {
 namespace {
 
-constexpr std::array<std::string_view, 3> names{"ambient", "normals", "whitted"};
+constexpr std::array<std::string_view, 4> names{"ambient", "normals", "whitted", "path"};
 
 int checked_light_samples(int samples)
 {
@@ -258,6 +258,9 @@ std::unique_ptr<Integrator> make_integrator(std::string_view name,
     }
     if (name == "whitted") {
         return std::make_unique<WhittedIntegrator>(options.max_depth, options.light_samples);
+    }
+    if (name == "path") {
+        return std::make_unique<PathIntegrator>(options.max_depth);
     }
     throw std::invalid_argument("Unknown integrator '" + std::string{name} + "'");
 }

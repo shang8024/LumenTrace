@@ -58,6 +58,7 @@ add_library(lumentrace_core STATIC
     src/io/scene_file.cpp
     src/render/integrator.cpp
     src/render/parallel.cpp
+    src/render/path_integrator.cpp
     src/render/renderer.cpp
     src/scene/camera.cpp
     src/scene/scene.cpp
@@ -95,6 +96,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_math.cpp
         tests/test_optics.cpp
         tests/test_parallel.cpp
+        tests/test_path.cpp
         tests/test_render.cpp
         tests/test_sampling.cpp
         tests/test_scene_file.cpp
