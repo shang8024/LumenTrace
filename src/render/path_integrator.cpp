@@ -1,19 +1,38 @@
 #include "render/integrator.h"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <stdexcept>
+#include <string>
 
 namespace lt {
 namespace {
+
+// In the order of PathStrategy.
+constexpr std::array<std::string_view, 2> strategy_names{"uniform", "cosine"};
 
 // How many bounces a path makes before chance may end it.
 constexpr int sure_bounces = 3;
 
 }  // namespace
 
-PathIntegrator::PathIntegrator(int max_depth)
-    : max_depth_(max_depth)
+std::span<const std::string_view> path_strategy_names()
+{
+    return strategy_names;
+}
+
+PathStrategy parse_path_strategy(std::string_view name)
+{
+    const auto found = std::find(strategy_names.begin(), strategy_names.end(), name);
+    if (found == strategy_names.end()) {
+        throw std::invalid_argument("Unknown path strategy '" + std::string{name} + "'");
+    }
+    return static_cast<PathStrategy>(found - strategy_names.begin());
+}
+
+PathIntegrator::PathIntegrator(int max_depth, PathStrategy strategy)
+    : max_depth_(max_depth), strategy_(strategy)
 {
     if (max_depth < 0) {
         throw std::invalid_argument("The path depth must not be negative");
@@ -52,16 +71,25 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
 
         // A surface that scatters light evenly sends on, of the light that arrives from
         // one direction, albedo / pi * cos(angle to the normal). The path follows a
-        // single direction out of the hemisphere's 2 pi, each as likely, to stand for
-        // all of them. So what it finds counts 2 pi times.
+        // single direction to stand for all of them. What it finds there counts the more
+        // the less likely that direction was: it is divided by the density of the
+        // directions around it.
         const double scattering = 1.0 - material.reflectivity - material.transparency;
         const Color albedo = material.color_at(hit->uv) * (material.diffuse * scattering);
-        const double height = sampler.uniform();
-        const double around = sampler.uniform();
-        const Vec3 direction = rotate_z_to(hit->facing_shading_normal(),
-                                           unit_square_to_hemisphere(height, around));
-        const double cosine = height;
-        share = share * albedo * (2.0 * cosine);
+        const double x = sampler.uniform();
+        const double y = sampler.uniform();
+        Vec3 around_normal;
+        double weight = 1.0;  // cos / pi / density.
+        if (strategy_ == PathStrategy::uniform) {
+            // The density is 1 / (2 pi) all over the hemisphere.
+            around_normal = unit_square_to_hemisphere(x, y);
+            weight = 2.0 * around_normal.z;
+        } else {
+            // The density is cos / pi, and only the albedo is left.
+            around_normal = unit_square_to_cosine_hemisphere(x, y);
+        }
+        const Vec3 direction = rotate_z_to(hit->facing_shading_normal(), around_normal);
+        share = share * albedo * weight;
 
         // Nothing comes back from a black surface. Nor from a direction that a normal map
         // has put behind the surface: that light is lost.

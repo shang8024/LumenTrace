@@ -11,6 +11,19 @@
 
 namespace lt {
 
+// How the path tracer chooses the direction in which a path goes on from a surface. Each
+// gives the same picture with enough samples. The later ones need fewer.
+enum class PathStrategy {
+    uniform,  // Any direction over the surface, each as likely.
+    cosine,   // More often near the normal, from where a surface gets more light.
+};
+
+// The names parse_path_strategy accepts, in the order of the strategies.
+std::span<const std::string_view> path_strategy_names();
+
+// Throws std::invalid_argument for a name that is not in path_strategy_names().
+PathStrategy parse_path_strategy(std::string_view name);
+
 // Settings that only some integrators use.
 struct IntegratorOptions {
     // How many mirrors and glass surfaces in a row a ray can go on from. The next one
@@ -20,6 +33,9 @@ struct IntegratorOptions {
 
     // How many places on an area light light a point. Must be a square number.
     int light_samples = 16;
+
+    // For the path tracer.
+    PathStrategy path_strategy = PathStrategy::cosine;
 };
 
 // Decides the colour seen along one ray. Each lighting method is one
@@ -86,12 +102,14 @@ private:
 class PathIntegrator final : public Integrator {
 public:
     // max_depth is how many surfaces a path can bounce off. Must not be negative.
-    explicit PathIntegrator(int max_depth);
+    explicit PathIntegrator(int max_depth,
+                            PathStrategy strategy = IntegratorOptions{}.path_strategy);
 
     Color radiance(const Scene& scene, const Ray& ray, Sampler& sampler) const override;
 
 private:
     int max_depth_;
+    PathStrategy strategy_;
 };
 
 // The names make_integrator accepts.

@@ -100,6 +100,16 @@ Vec3 unit_square_to_hemisphere(double x, double y)
     return {radius * std::cos(angle), radius * std::sin(angle), x};
 }
 
+Vec3 unit_square_to_cosine_hemisphere(double x, double y)
+{
+    // Seen from above, a patch of the hemisphere is smaller by the cosine of its angle to
+    // +z. So points that are evenly spread on the disk are that much closer on the
+    // hemisphere.
+    const Vec2 disk = unit_square_to_unit_disk(x, y);
+    const double height = std::sqrt(std::max(0.0, 1.0 - disk.x * disk.x - disk.y * disk.y));
+    return {disk.x, disk.y, height};
+}
+
 void Sampler::shuffle(std::vector<int>& numbers)
 {
     // Choose each from those that are left.

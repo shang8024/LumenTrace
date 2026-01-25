@@ -260,7 +260,7 @@ std::unique_ptr<Integrator> make_integrator(std::string_view name,
         return std::make_unique<WhittedIntegrator>(options.max_depth, options.light_samples);
     }
     if (name == "path") {
-        return std::make_unique<PathIntegrator>(options.max_depth);
+        return std::make_unique<PathIntegrator>(options.max_depth, options.path_strategy);
     }
     throw std::invalid_argument("Unknown integrator '" + std::string{name} + "'");
 }

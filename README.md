@@ -61,6 +61,7 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
+| `--strategy NAME` | How `path` chooses where a path goes on from a surface: `uniform` takes any direction, and `cosine` (default) takes more often those near the normal, which gives less noise |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -90,6 +91,12 @@ with both. A picture is noisy unless `--pixel-samples` is high.
 After three bounces a path that has little light left to bring is ended by
 chance, and the paths that go on count for more, which keeps the picture as
 bright as it was (Russian roulette). So a high `--max-depth` costs little.
+
+A surface gets more light from straight above it than from the side. So a
+path goes on more often in a direction near the normal, as often as that
+direction counts (`--strategy cosine`). With `--strategy uniform` every
+direction is as likely as any other. Both give the same picture in the end,
+but the first has less noise for as many samples.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -261,7 +268,9 @@ A unit test checks one function.
   light must be as bright as its albedo. In a closed room whose walls give
   off light, each bounce must add the share that the formula gives, and with
   no limit to the bounces the light must add up to the sum of that series.
-  The mean of 40,000 paths must be within four standard errors of the answer.
+  The mean of 40,000 paths must be within four standard errors of the answer,
+  with either strategy. In even light every path of the cosine strategy must
+  bring back the same.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

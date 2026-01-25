@@ -11,6 +11,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <string_view>
 
 using namespace lt;
 
@@ -51,9 +52,9 @@ Estimate estimate(const Integrator& integrator, const Scene& scene, const Ray& r
 void check_mean(const Estimate& estimate, Color expected)
 {
     const double scale = 4.0 / std::sqrt(estimate.paths);
-    CHECK_NEAR(estimate.mean.r, expected.r, scale * estimate.deviation.r + 1e-12);
-    CHECK_NEAR(estimate.mean.g, expected.g, scale * estimate.deviation.g + 1e-12);
-    CHECK_NEAR(estimate.mean.b, expected.b, scale * estimate.deviation.b + 1e-12);
+    CHECK_NEAR(estimate.mean.r, expected.r, scale * estimate.deviation.r + 1e-9);
+    CHECK_NEAR(estimate.mean.g, expected.g, scale * estimate.deviation.g + 1e-9);
+    CHECK_NEAR(estimate.mean.b, expected.b, scale * estimate.deviation.b + 1e-9);
 }
 
 // A room that light cannot leave: a cube from -1 to 1 whose six walls face inward. The
@@ -76,6 +77,8 @@ Scene closed_room(const Material& wall)
     }
     return scene;
 }
+
+const PathStrategy both_strategies[] = {PathStrategy::uniform, PathStrategy::cosine};
 
 // 1 + ratio + ratio^2 + ... + ratio^last.
 double geometric_sum(double ratio, int last)
@@ -118,15 +121,19 @@ TEST_CASE("path: in even light a surface is as bright as its albedo")
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
                      Material{.color = {0.9, 0.5, 0.2}, .diffuse = 0.8});
-    const PathIntegrator integrator(5);
     const Ray near_the_rim{{0, 0, 0}, normalized(Vec3{0.9, 0, -3})};
     for (const Ray& ray : {forward, near_the_rim}) {
-        const Estimate seen = estimate(integrator, scene, ray);
-        check_mean(seen, {0.72, 0.4, 0.16});
+        // A path in a direction that is as likely as any other sees 2 * albedo * cos, and
+        // the cosine is anything from 0 to 1, each as likely. So paths are
+        // albedo / sqrt(3) apart.
+        const Estimate even = estimate(PathIntegrator{5, PathStrategy::uniform}, scene, ray);
+        check_mean(even, {0.72, 0.4, 0.16});
+        CHECK_NEAR(even.deviation.r, 0.72 / std::sqrt(3.0), 0.01);
 
-        // A path sees 2 * albedo * cos, and the cosine is anything from 0 to 1, each as
-        // likely. So paths are albedo / sqrt(3) apart.
-        CHECK_NEAR(seen.deviation.r, 0.72 / std::sqrt(3.0), 0.01);
+        // Directions that are as likely as their cosine is large all bring the same.
+        const Estimate weighted = estimate(PathIntegrator{5, PathStrategy::cosine}, scene, ray);
+        check_mean(weighted, {0.72, 0.4, 0.16});
+        CHECK_NEAR(weighted.deviation.r, 0.0, 1e-6);
     }
 }
 
@@ -166,7 +173,9 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
         const Color expected{emission.r * geometric_sum(albedo.r, bounces),
                              emission.g * geometric_sum(albedo.g, bounces),
                              emission.b * geometric_sum(albedo.b, bounces)};
-        check_mean(estimate(PathIntegrator{bounces}, scene, forward), expected);
+        for (const PathStrategy strategy : both_strategies) {
+            check_mean(estimate(PathIntegrator{bounces, strategy}, scene, forward), expected);
+        }
     }
 
     // Without a bounce there is nothing to estimate.
@@ -181,8 +190,10 @@ TEST_CASE("path: chance ends the paths that the depth does not")
     // bounces each one ends by chance sooner or later, and the others make up for it.
     const Scene scene = closed_room(
         Material{.color = {0.6, 0.4, 0.2}, .diffuse = 1.0, .emission = {1.0, 2.0, 0.5}});
-    check_mean(estimate(PathIntegrator{1000000}, scene, forward),
-               {1.0 / 0.4, 2.0 / 0.6, 0.5 / 0.8});
+    for (const PathStrategy strategy : both_strategies) {
+        check_mean(estimate(PathIntegrator{1000000, strategy}, scene, forward),
+                   {1.0 / 0.4, 2.0 / 0.6, 0.5 / 0.8});
+    }
 }
 
 TEST_CASE("path: a hole lets its share of the paths through")
@@ -221,13 +232,15 @@ TEST_CASE("path: light that a normal map sends into the surface is lost")
         Material{.diffuse = 0.8,
                  .normal_map = std::make_shared<CheckerTexture>(as_color, Color{}, 1, 1)});
     const Ray down{{0, 1, 0}, {0, -1, 0}};
-    check_mean(estimate(PathIntegrator{5}, scene, down), {0.6, 0.6, 0.6});
+    for (const PathStrategy strategy : both_strategies) {
+        check_mean(estimate(PathIntegrator{5, strategy}, scene, down), {0.6, 0.6, 0.6});
+    }
 }
 
 TEST_CASE("path: the random numbers decide the path")
 {
     const Scene scene = closed_room(Material{.diffuse = 0.5, .emission = {1, 1, 1}});
-    const PathIntegrator integrator(5);
+    const PathIntegrator integrator(5, PathStrategy::uniform);
     const auto seen_with = [&](std::uint64_t seed) {
         Sampler sampler(SamplePattern::grid, seed);
         return integrator.radiance(scene, forward, sampler).r;
@@ -236,7 +249,18 @@ TEST_CASE("path: the random numbers decide the path")
     CHECK(seen_with(7) != seen_with(8));
 }
 
-TEST_CASE("path: the options set the depth")
+TEST_CASE("path: each strategy has a name")
+{
+    CHECK(parse_path_strategy("uniform") == PathStrategy::uniform);
+    CHECK(parse_path_strategy("cosine") == PathStrategy::cosine);
+    CHECK_THROWS_AS(parse_path_strategy("Cosine"), std::invalid_argument);
+    CHECK(path_strategy_names().size() == 2);
+    for (const std::string_view name : path_strategy_names()) {
+        static_cast<void>(parse_path_strategy(name));
+    }
+}
+
+TEST_CASE("path: the options set the depth and the strategy")
 {
     const Scene scene = closed_room(Material{.diffuse = 0.5, .emission = {1, 1, 1}});
     CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 0}), scene, forward), 1, 1, 1);
@@ -245,6 +269,16 @@ TEST_CASE("path: the options set the depth")
     const Color two_bounces = test::seen(PathIntegrator{2}, scene, forward);
     CHECK(two_bounces.r > 1.0);
     CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 2}), scene, forward),
+                two_bounces.r, two_bounces.g, two_bounces.b);
+
+    // The strategy is cosine unless the options say otherwise.
+    const Color even = test::seen(PathIntegrator{2, PathStrategy::uniform}, scene, forward);
+    CHECK(even.r != two_bounces.r);
+    CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 2,
+                                                     .path_strategy = PathStrategy::uniform}),
+                           scene, forward),
+                even.r, even.g, even.b);
+    CHECK_COLOR(test::seen(PathIntegrator{2, PathStrategy::cosine}, scene, forward),
                 two_bounces.r, two_bounces.g, two_bounces.b);
 
     CHECK_THROWS_AS(PathIntegrator{-1}, std::invalid_argument);

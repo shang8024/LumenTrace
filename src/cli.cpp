@@ -136,6 +136,11 @@ constexpr Option option_table[] = {
      [](CliOptions& options, std::string_view name, std::string_view value) {
          options.integrator_options.max_depth = parse_integer(name, value, 0, max_ray_depth);
      }},
+    {"--strategy",
+     [](CliOptions& options, std::string_view, std::string_view value) {
+         check_choice("strategy", path_strategy_names(), value);
+         options.integrator_options.path_strategy = parse_path_strategy(value);
+     }},
     {"--threads",
      [](CliOptions& options, std::string_view name, std::string_view value) {
          options.render.threads = parse_integer(name, value, 1, max_threads);
@@ -171,6 +176,9 @@ std::string usage()
            "                      (default whitted)\n"
            "  --max-depth N       Bounces of a ray: off mirrors and glass, or with path off\n"
            "                      any surface; 0 turns them off (default 5)\n"
+           "  --strategy NAME     Where a path goes on from a surface: " +
+           join(path_strategy_names()) + "\n"
+           "                      (default cosine)\n"
            "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";
 }

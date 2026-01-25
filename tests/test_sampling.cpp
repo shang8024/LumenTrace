@@ -325,6 +325,42 @@ TEST_CASE("hemisphere: what has the same size in the square has the same size on
     }
 }
 
+TEST_CASE("cosine hemisphere: the middle of the square is the top and its edge the horizon")
+{
+    CHECK(nearly_equal(unit_square_to_cosine_hemisphere(0.5, 0.5), {0, 0, 1}, 0.0));
+    CHECK(nearly_equal(unit_square_to_cosine_hemisphere(1.0, 0.5), {1, 0, 0}, 1e-15));
+    CHECK(nearly_equal(unit_square_to_cosine_hemisphere(0.5, 0.0), {0, -1, 0}, 1e-15));
+
+    // Half way to the edge is half way out on the disk, and sqrt(1 - 1/4) high.
+    CHECK(nearly_equal(unit_square_to_cosine_hemisphere(0.25, 0.5), {-0.5, 0, std::sqrt(0.75)},
+                       1e-15));
+
+    for (const Vec3 point : sample_points(SamplePattern::jittered, 16)) {
+        const Vec3 direction = unit_square_to_cosine_hemisphere(point.x, point.y);
+        CHECK_NEAR(length(direction), 1.0, 1e-15);
+        CHECK(direction.z >= 0.0);
+    }
+}
+
+TEST_CASE("cosine hemisphere: directions are as close together as their cosine is large")
+{
+    // A small patch of the square becomes a patch of the hemisphere that is pi / cos
+    // times as large, where cos is the height of the direction. So the directions there
+    // have a density of cos / pi.
+    const double step = 1e-6;
+    for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
+        for (const double y : {0.09, 0.33, 0.5, 0.82}) {
+            const Vec3 across = unit_square_to_cosine_hemisphere(x + step, y) -
+                                unit_square_to_cosine_hemisphere(x - step, y);
+            const Vec3 up = unit_square_to_cosine_hemisphere(x, y + step) -
+                            unit_square_to_cosine_hemisphere(x, y - step);
+            const double cosine = unit_square_to_cosine_hemisphere(x, y).z;
+            CHECK_NEAR(length(cross(across, up)) / (4.0 * step * step) * cosine,
+                       std::numbers::pi, 1e-4);
+        }
+    }
+}
+
 TEST_CASE("disk: squares around the centre become circles")
 {
     const double diagonal = std::sqrt(0.5);

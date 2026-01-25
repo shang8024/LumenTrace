@@ -56,6 +56,11 @@ Vec2 unit_square_to_unit_disk(double x, double y);
 // axis. Evenly spread points give evenly spread directions.
 Vec3 unit_square_to_hemisphere(double x, double y);
 
+// The same, but with more directions near +z: as many as the cosine of the angle to +z is
+// large. The point of the disk for (x, y) is lifted straight up to the hemisphere, so the
+// middle of the square is +z and its edge is the horizon.
+Vec3 unit_square_to_cosine_hemisphere(double x, double y);
+
 // Chooses where samples are.
 class Sampler {
 public:
