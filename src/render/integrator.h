@@ -15,7 +15,8 @@ namespace lt {
 // gives the same picture with enough samples. The later ones need fewer.
 enum class PathStrategy {
     uniform,  // Any direction over the surface, each as likely.
-    cosine,   // More often near the normal, from where a surface gets more light.
+    cosine,   // More often near the normal, from where a surface gets more light, and
+              // near the mirror direction for a highlight.
 };
 
 // The names parse_path_strategy accepts, in the order of the strategies.
@@ -98,8 +99,9 @@ private:
 // (Material::reflectivity) sends the path on as a mirror does. Its glass share
 // (Material::transparency) reflects it as often as Fresnel's equations say and lets it
 // through otherwise, and the glass dims the light by its colour. The rest scatters light
-// evenly, in the surface colour (Material::diffuse). Highlights are not there yet. Where
-// the surface has a hole, a path goes through.
+// evenly, in the surface colour (Material::diffuse), and has a highlight around the
+// direction in which a mirror would send the light (Material::specular and shininess).
+// Where the surface has a hole, a path goes through.
 //
 // After three bounces chance ends a path, the sooner the less light it has left to bring
 // (Russian roulette). The paths that go on count for more, so the mean is the same as

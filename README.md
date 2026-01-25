@@ -61,7 +61,7 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
-| `--strategy NAME` | How `path` chooses where a path goes on from a surface: `uniform` takes any direction, and `cosine` (default) takes more often those near the normal, which gives less noise |
+| `--strategy NAME` | How `path` chooses where a path goes on from a surface: `uniform` takes any direction, and `cosine` (default) takes more often those near the normal, and for a highlight those near the mirror direction, which gives less noise |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -85,10 +85,12 @@ lights and from the background, which it takes to be all around the scene
 like a sky. Surfaces scatter that light evenly, mirrors and glass send it
 on as in `whitted`, and it goes through the holes of an alpha map. Where a
 surface is in part mirror or glass, chance decides for each path which part
-it meets. Highlights and point lights are still to come, and ambient light
-is not used. It lights a scene by the laws of physics, which `whitted` does
-not, so one scene file is not equally bright with both. A picture is noisy
-unless `--pixel-samples` is high.
+it meets. A highlight (`specular` and `shininess`) is a blurred reflection
+of what is around the mirror direction, and not of lamps alone. Point
+lights are still to come, and ambient light is not used. It lights a scene
+by the laws of physics, which `whitted` does not, so one scene file is not
+equally bright with both. A picture is noisy unless `--pixel-samples` is
+high.
 
 After three bounces a path that has little light left to bring is ended by
 chance, and the paths that go on count for more, which keeps the picture as
@@ -96,9 +98,10 @@ bright as it was (Russian roulette). So a high `--max-depth` costs little.
 
 A surface gets more light from straight above it than from the side. So a
 path goes on more often in a direction near the normal, as often as that
-direction counts (`--strategy cosine`). With `--strategy uniform` every
-direction is as likely as any other. Both give the same picture in the end,
-but the first has less noise for as many samples.
+direction counts, and for a highlight near the mirror direction
+(`--strategy cosine`). With `--strategy uniform` every direction is as
+likely as any other. Both give the same picture in the end, but the first
+has less noise for as many samples.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -274,7 +277,8 @@ A unit test checks one function.
   with either strategy. In even light every path of the cosine strategy must
   bring back the same, and a mirror ball and a clear glass ball must send on
   all the light that meets them. A pane of glass must reflect as many paths
-  as Fresnel's equations say.
+  as Fresnel's equations say. A highlight must send on the share of even
+  light, and of the light of a round lamp, that its formula gives.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

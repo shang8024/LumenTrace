@@ -361,6 +361,54 @@ TEST_CASE("cosine hemisphere: directions are as close together as their cosine i
     }
 }
 
+TEST_CASE("lobe: the first number is the height and the second goes around")
+{
+    CHECK(nearly_equal(unit_square_to_lobe(1.0, 0.0, 10.0), {0, 0, 1}, 0.0));
+    CHECK(nearly_equal(unit_square_to_lobe(0.0, 0.0, 10.0), {1, 0, 0}, 0.0));
+    CHECK(nearly_equal(unit_square_to_lobe(0.0, 0.25, 10.0), {0, 1, 0}, 1e-15));
+
+    // The height is the first number to the power 1 / (exponent + 1): 0.6 for 0.216 and
+    // an exponent of 2.
+    CHECK(nearly_equal(unit_square_to_lobe(0.216, 0.75, 2.0), {0, -0.8, 0.6}, 1e-15));
+
+    // An exponent of 0 gives the whole hemisphere, evenly.
+    for (const Vec3 point : sample_points(SamplePattern::jittered, 4)) {
+        CHECK(nearly_equal(unit_square_to_lobe(point.x, point.y, 0.0),
+                           unit_square_to_hemisphere(point.x, point.y), 1e-15));
+    }
+
+    for (const double exponent : {0.0, 1.0, 8.0, 50.0}) {
+        for (const Vec3 point : sample_points(SamplePattern::jittered, 16)) {
+            const Vec3 direction = unit_square_to_lobe(point.x, point.y, exponent);
+            CHECK_NEAR(length(direction), 1.0, 1e-15);
+            CHECK(direction.z >= 0.0);
+        }
+    }
+}
+
+TEST_CASE("lobe: directions are as close together as a power of their cosine is large")
+{
+    // A small patch of the square becomes a patch of the hemisphere that is
+    // 2 pi / (exponent + 1) / cos^exponent times as large, where cos is the height of the
+    // direction. So the directions there have a density of
+    // (exponent + 1) / (2 pi) * cos^exponent.
+    const double step = 1e-6;
+    for (const double exponent : {0.0, 1.0, 8.0, 50.0}) {
+        for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
+            for (const double y : {0.09, 0.33, 0.5, 0.82}) {
+                const Vec3 up = unit_square_to_lobe(x + step, y, exponent) -
+                                unit_square_to_lobe(x - step, y, exponent);
+                const Vec3 around = unit_square_to_lobe(x, y + step, exponent) -
+                                    unit_square_to_lobe(x, y - step, exponent);
+                const double cosine = unit_square_to_lobe(x, y, exponent).z;
+                CHECK_NEAR(length(cross(up, around)) / (4.0 * step * step) * (exponent + 1.0) *
+                               std::pow(cosine, exponent),
+                           2.0 * std::numbers::pi, 1e-4);
+            }
+        }
+    }
+}
+
 TEST_CASE("disk: squares around the centre become circles")
 {
     const double diagonal = std::sqrt(0.5);

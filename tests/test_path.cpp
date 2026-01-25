@@ -162,6 +162,105 @@ TEST_CASE("path: chance decides which share of a surface a path meets")
     }
 }
 
+TEST_CASE("path: a highlight sends on its share of even light")
+{
+    // Of the light from a direction, a highlight sends to the viewer
+    //   specular / pi * cos^shininess(angle to the mirror direction) * cos(angle to the normal),
+    // where the mirror direction is where a mirror would send the viewer's line of sight.
+    // A viewer straight above has the normal as mirror direction, and then light of 1 from
+    // everywhere gives
+    //   2 * specular / (shininess + 2).
+    struct Case {
+        Material material;
+        double expected;
+    };
+    const Case cases[] = {
+        {{.specular = 0.6, .shininess = 10.0}, 0.1},
+        // A shininess of 0 spreads the highlight evenly, as a diffuse surface does.
+        {{.specular = 0.6, .shininess = 0.0}, 0.6},
+        // With a diffuse part, and with a mirror share of 1/4 on top: 1/4 + 3/4 * 0.6.
+        {{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0}, 0.6},
+        {{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0, .reflectivity = 0.25}, 0.7},
+    };
+    const Ray down{{0, 1, 0}, {0, -1, 0}};
+    for (const Case& each : cases) {
+        Scene scene;
+        scene.background = {1, 1, 1};
+        scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)), each.material);
+        for (const PathStrategy strategy : both_strategies) {
+            check_mean(estimate(PathIntegrator{5, strategy}, scene, down),
+                       {each.expected, each.expected, each.expected});
+        }
+    }
+}
+
+TEST_CASE("path: a highlight seen from the side loses the light that would go into the surface")
+{
+    // With a shininess of 1 the highlight is the cosine of the angle to the mirror
+    // direction. When that direction is at an angle t to the normal, light of 1 from all
+    // the directions above the surface gives
+    //   specular * 2/3 * (sin t + (pi - t) * cos t) / pi,
+    // which is 2/3 * specular from straight above and less from the side: the part of the
+    // highlight that points into the surface brings nothing.
+    Scene scene;
+    scene.background = {1, 1, 1};
+    scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                     Material{.specular = 0.9, .shininess = 1.0});
+    for (const double degrees : {0.0, 60.0, 85.0}) {
+        const double t = degrees * std::numbers::pi / 180.0;
+        const Ray ray{{-std::sin(t), std::cos(t), 0}, {std::sin(t), -std::cos(t), 0}};
+        const double expected = 0.9 * 2.0 / 3.0 *
+                                (std::sin(t) + (std::numbers::pi - t) * std::cos(t)) /
+                                std::numbers::pi;
+        for (const PathStrategy strategy : both_strategies) {
+            check_mean(estimate(PathIntegrator{5, strategy}, scene, ray),
+                       {expected, expected, expected});
+        }
+    }
+}
+
+TEST_CASE("path: a highlight shows a lamp that is around the mirror direction")
+{
+    // From the surface, a ball is a cone of directions: all that are less than some angle
+    // a from the one to its centre. Here the ball is a lamp of radius 2.5 whose centre is
+    // 5 away along the mirror direction, so a is 30 degrees. When the mirror direction is
+    // at an angle t to the normal and the cone is all above the surface, the lamp's light
+    // comes back as
+    //   2 * specular / (shininess + 2) * (1 - cos^(shininess + 2) a) * cos t
+    // from the highlight, and as albedo * sin^2 a * cos t from the diffuse part.
+    const Color emission{2.0, 1.0, 0.5};
+    const double from_highlight = 2.0 * 0.6 / 12.0 * (1.0 - std::pow(0.75, 6.0));
+    const double from_diffuse = 0.5 * 0.25;
+    for (const double degrees : {0.0, 45.0}) {
+        const double t = degrees * std::numbers::pi / 180.0;
+        const Ray ray{{-std::sin(t), std::cos(t), 0}, {std::sin(t), -std::cos(t), 0}};
+        const Vec3 mirror_direction{std::sin(t), std::cos(t), 0};
+
+        Scene shiny;
+        shiny.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                         Material{.specular = 0.6, .shininess = 10.0});
+        shiny.add_object(std::make_unique<Sphere>(mirror_direction * 5.0, 2.5),
+                         Material{.emission = emission});
+        const Estimate even = estimate(PathIntegrator{5, PathStrategy::uniform}, shiny, ray);
+        const Estimate by_lobe = estimate(PathIntegrator{5, PathStrategy::cosine}, shiny, ray);
+        check_mean(even, emission * (from_highlight * std::cos(t)));
+        check_mean(by_lobe, emission * (from_highlight * std::cos(t)));
+
+        // Paths that mostly go where the highlight is bright are closer to each other.
+        CHECK(by_lobe.deviation.r < 0.5 * even.deviation.r);
+
+        Scene both;
+        both.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                        Material{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0});
+        both.add_object(std::make_unique<Sphere>(mirror_direction * 5.0, 2.5),
+                        Material{.emission = emission});
+        for (const PathStrategy strategy : both_strategies) {
+            check_mean(estimate(PathIntegrator{5, strategy}, both, ray),
+                       emission * ((from_highlight + from_diffuse) * std::cos(t)));
+        }
+    }
+}
+
 TEST_CASE("path: a mirror shows what is in front of it")
 {
     // The viewer looks at a mirror, and a lamp behind the viewer faces it.

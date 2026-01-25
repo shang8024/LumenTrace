@@ -14,6 +14,15 @@ namespace {
 // In the order of SamplePattern.
 constexpr std::array<std::string_view, 3> pattern_names{"grid", "jittered", "random"};
 
+// The unit direction that is so high above the plane z = 0 and so far around the z axis,
+// where 1 is all the way around.
+Vec3 direction_at(double height, double around)
+{
+    const double radius = std::sqrt(std::max(0.0, 1.0 - height * height));
+    const double angle = 2.0 * std::numbers::pi * around;
+    return {radius * std::cos(angle), radius * std::sin(angle), height};
+}
+
 }  // namespace
 
 Rng::Rng(std::uint64_t seed, std::uint64_t stream)
@@ -95,9 +104,7 @@ Vec3 unit_square_to_hemisphere(double x, double y)
 {
     // A band around a sphere is as large as it is high, as Archimedes found. So the
     // height can be any from 0 to 1, each as likely.
-    const double radius = std::sqrt(std::max(0.0, 1.0 - x * x));
-    const double angle = 2.0 * std::numbers::pi * y;
-    return {radius * std::cos(angle), radius * std::sin(angle), x};
+    return direction_at(x, y);
 }
 
 Vec3 unit_square_to_cosine_hemisphere(double x, double y)
@@ -108,6 +115,13 @@ Vec3 unit_square_to_cosine_hemisphere(double x, double y)
     const Vec2 disk = unit_square_to_unit_disk(x, y);
     const double height = std::sqrt(std::max(0.0, 1.0 - disk.x * disk.x - disk.y * disk.y));
     return {disk.x, disk.y, height};
+}
+
+Vec3 unit_square_to_lobe(double x, double y, double exponent)
+{
+    // Of all the directions, those below some height are a share of that height to the
+    // power exponent + 1. x is that share, so the height is its root.
+    return direction_at(std::pow(x, 1.0 / (exponent + 1.0)), y);
 }
 
 void Sampler::shuffle(std::vector<int>& numbers)

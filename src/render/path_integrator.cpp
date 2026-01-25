@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -16,6 +18,87 @@ constexpr std::array<std::string_view, 2> strategy_names{"uniform", "cosine"};
 
 // How many bounces a path makes before chance may end it.
 constexpr int sure_bounces = 3;
+
+constexpr double pi = std::numbers::pi;
+
+// The share of a surface that is neither mirror nor glass, at one place and for one
+// viewer. Of the light that arrives from a direction it sends to the viewer
+//   albedo / pi                              evenly, whatever the direction, and
+//   specular / pi * cos^shininess(angle)     as a highlight,
+// where the angle is the one between the direction and the mirror image of the viewer's
+// line of sight. The highlight has the shape of the one in direct_lighting. Seen from
+// straight above, it sends on 2 * specular / (shininess + 2) of all the light that
+// arrives.
+class Scattering {
+public:
+    // The hit has its material, and to_viewer has unit length.
+    Scattering(const Hit& hit, Vec3 to_viewer)
+        : geometric_normal_(hit.facing_geometric_normal()),
+          shading_normal_(hit.facing_shading_normal()),
+          mirrored_(reflect(-to_viewer, shading_normal_)),
+          albedo_(hit.material->color_at(hit.uv) * hit.material->diffuse),
+          specular_(hit.material->specular),
+          shininess_(hit.material->shininess)
+    {
+        // sample() serves the two parts as often as each is bright.
+        const double diffuse = std::max({albedo_.r, albedo_.g, albedo_.b});
+        const double highlight = 2.0 * specular_ / (shininess_ + 2.0);
+        highlight_chance_ = highlight > 0.0 ? highlight / (diffuse + highlight) : 0.0;
+    }
+
+    Vec3 normal() const { return shading_normal_; }
+
+    // What the viewer gets of the light from a direction of unit length: the two parts
+    // above, times the cosine of the angle to the normal, because light from the side is
+    // spread over more of the surface. Nothing from a direction behind the surface, where
+    // a normal map can put some of them.
+    Color response(Vec3 direction) const
+    {
+        const double cosine = dot(shading_normal_, direction);
+        if (!(cosine > 0.0 && dot(geometric_normal_, direction) > 0.0)) {
+            return {};
+        }
+        const double highlight = specular_ * lobe(direction);
+        return (albedo_ + Color{highlight, highlight, highlight}) * (cosine / pi);
+    }
+
+    // A direction from which much light comes back: near the normal for the diffuse
+    // part, and near the mirror direction for the highlight.
+    Vec3 sample(Sampler& sampler) const
+    {
+        const bool highlight = highlight_chance_ > 0.0 && sampler.uniform() < highlight_chance_;
+        const double x = sampler.uniform();
+        const double y = sampler.uniform();
+        return highlight ? rotate_z_to(mirrored_, unit_square_to_lobe(x, y, shininess_))
+                         : rotate_z_to(shading_normal_, unit_square_to_cosine_hemisphere(x, y));
+    }
+
+    // How likely sample() is to give a direction, for each unit of solid angle.
+    double density(Vec3 direction) const
+    {
+        const double cosine = std::max(0.0, dot(shading_normal_, direction));
+        return ((1.0 - highlight_chance_) * cosine +
+                highlight_chance_ * 0.5 * (shininess_ + 1.0) * lobe(direction)) /
+               pi;
+    }
+
+private:
+    // cos^shininess of the angle to the mirror direction. A right angle or more is
+    // outside the highlight.
+    double lobe(Vec3 direction) const
+    {
+        const double cosine = dot(mirrored_, direction);
+        return specular_ > 0.0 && cosine > 0.0 ? std::pow(cosine, shininess_) : 0.0;
+    }
+
+    Vec3 geometric_normal_;  // Both normals are on the viewer's side.
+    Vec3 shading_normal_;
+    Vec3 mirrored_;  // The viewer's line of sight, as a mirror would send it on.
+    Color albedo_;
+    double specular_;
+    double shininess_;
+    double highlight_chance_;  // That sample() chooses a direction for the highlight.
+};
 
 }  // namespace
 
@@ -103,33 +186,30 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
                     ? clamp_to_hemisphere(*refracted, -geometric_normal)
                     : clamp_to_hemisphere(reflect(ray.direction, normal), geometric_normal);
         } else {
-            // A surface that scatters light evenly sends on, of the light that arrives
-            // from one direction, albedo / pi * cos(angle to the normal). The path
-            // follows a single direction to stand for all of them. What it finds there
-            // counts the more the less likely that direction was: it is divided by the
-            // density of the directions around it.
-            const Color albedo = material.color_at(hit->uv) * material.diffuse;
-            const double x = sampler.uniform();
-            const double y = sampler.uniform();
-            Vec3 around_normal;
-            double weight = 1.0;  // cos / pi / density.
+            // The path follows a single direction to stand for all of them. What it finds
+            // there counts the more the less likely that direction was: it is divided by
+            // the density of the directions around it.
+            const Scattering surface(*hit, -ray.direction);
+            double density = 0.5 / pi;  // All over the hemisphere.
             if (strategy_ == PathStrategy::uniform) {
-                // The density is 1 / (2 pi) all over the hemisphere.
-                around_normal = unit_square_to_hemisphere(x, y);
-                weight = 2.0 * around_normal.z;
+                const double x = sampler.uniform();
+                const double y = sampler.uniform();
+                direction = rotate_z_to(surface.normal(), unit_square_to_hemisphere(x, y));
             } else {
-                // The density is cos / pi, and only the albedo is left.
-                around_normal = unit_square_to_cosine_hemisphere(x, y);
+                // For a surface without a highlight the density is cos / pi, and only the
+                // albedo is left.
+                direction = surface.sample(sampler);
+                density = surface.density(direction);
             }
-            direction = rotate_z_to(hit->facing_shading_normal(), around_normal);
-            share = share * albedo * weight;
 
             // Nothing comes back from a black surface. Nor from a direction that a normal
             // map has put behind the surface: that light is lost.
-            const bool black = share.r == 0.0 && share.g == 0.0 && share.b == 0.0;
-            if (black || !(dot(direction, geometric_normal) > 0.0)) {
+            const Color response = surface.response(direction);
+            const bool black = response.r == 0.0 && response.g == 0.0 && response.b == 0.0;
+            if (black || !(density > 0.0)) {
                 return total;
             }
+            share = share * response * (1.0 / density);
         }
 
         // Russian roulette. A path that has little light left to bring is not worth its

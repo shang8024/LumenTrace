@@ -61,6 +61,12 @@ Vec3 unit_square_to_hemisphere(double x, double y);
 // middle of the square is +z and its edge is the horizon.
 Vec3 unit_square_to_cosine_hemisphere(double x, double y);
 
+// The same again, with as many directions as the cosine of the angle to +z, raised to a
+// power, is large. They form a lobe around +z, the narrower the higher the exponent,
+// which must not be negative. x and y are what they are in unit_square_to_hemisphere,
+// and an exponent of 0 gives the same directions as it does.
+Vec3 unit_square_to_lobe(double x, double y, double exponent);
+
 // Chooses where samples are.
 class Sampler {
 public:
