@@ -79,6 +79,10 @@ private:
 // used: it stands in for the light that surfaces send each other. A surface scatters the
 // light that meets it evenly, in its colour (Material::diffuse); its mirror and glass
 // shares send nothing back yet. Where it has a hole, a path goes through.
+//
+// After three bounces chance ends a path, the sooner the less light it has left to bring
+// (Russian roulette). The paths that go on count for more, so the mean is the same as
+// without it, and a high max_depth costs little.
 class PathIntegrator final : public Integrator {
 public:
     // max_depth is how many surfaces a path can bounce off. Must not be negative.

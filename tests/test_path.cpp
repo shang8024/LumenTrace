@@ -162,7 +162,7 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
     const Color albedo{0.6, 0.4, 0.2};
     const Scene scene =
         closed_room(Material{.color = albedo, .diffuse = 1.0, .emission = emission});
-    for (const int bounces : {0, 1, 2, 5}) {
+    for (const int bounces : {0, 1, 2, 5, 20}) {
         const Color expected{emission.r * geometric_sum(albedo.r, bounces),
                              emission.g * geometric_sum(albedo.g, bounces),
                              emission.b * geometric_sum(albedo.b, bounces)};
@@ -171,6 +171,18 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
 
     // Without a bounce there is nothing to estimate.
     CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 1.0, 2.0, 0.5);
+}
+
+TEST_CASE("path: chance ends the paths that the depth does not")
+{
+    // With no end to the bounces, the light in the closed room adds up to
+    //   emission * (1 + albedo + albedo^2 + ...) = emission / (1 - albedo).
+    // A million bounces are as good as no end. No path gets that far: after a few
+    // bounces each one ends by chance sooner or later, and the others make up for it.
+    const Scene scene = closed_room(
+        Material{.color = {0.6, 0.4, 0.2}, .diffuse = 1.0, .emission = {1.0, 2.0, 0.5}});
+    check_mean(estimate(PathIntegrator{1000000}, scene, forward),
+               {1.0 / 0.4, 2.0 / 0.6, 0.5 / 0.8});
 }
 
 TEST_CASE("path: a hole lets its share of the paths through")

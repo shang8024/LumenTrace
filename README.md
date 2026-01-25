@@ -87,6 +87,10 @@ to come, and ambient light is not used. It lights a scene by the laws of
 physics, which `whitted` does not, so one scene file is not equally bright
 with both. A picture is noisy unless `--pixel-samples` is high.
 
+After three bounces a path that has little light left to bring is ended by
+chance, and the paths that go on count for more, which keeps the picture as
+bright as it was (Russian roulette). So a high `--max-depth` costs little.
+
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
 
@@ -255,8 +259,9 @@ A unit test checks one function.
   around it has one colour, because no light may be lost.
 - The path tracer is tried on cases that a formula answers. A ball in even
   light must be as bright as its albedo. In a closed room whose walls give
-  off light, each bounce must add the share that the formula gives. The mean
-  of 40,000 paths must be within four standard errors of the answer.
+  off light, each bounce must add the share that the formula gives, and with
+  no limit to the bounces the light must add up to the sum of that series.
+  The mean of 40,000 paths must be within four standard errors of the answer.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

@@ -1,9 +1,16 @@
 #include "render/integrator.h"
 
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 
 namespace lt {
+namespace {
+
+// How many bounces a path makes before chance may end it.
+constexpr int sure_bounces = 3;
+
+}  // namespace
 
 PathIntegrator::PathIntegrator(int max_depth)
     : max_depth_(max_depth)
@@ -61,6 +68,18 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
         const bool black = share.r == 0.0 && share.g == 0.0 && share.b == 0.0;
         if (black || !(dot(direction, hit->facing_geometric_normal()) > 0.0)) {
             return total;
+        }
+
+        // Russian roulette. A path that has little light left to bring is not worth its
+        // cost, so chance ends it: it goes on as often as its largest share says. One
+        // that goes on counts for those that ended too. So the mean of many paths is
+        // what it would be if none had ended.
+        const double survival = std::max({share.r, share.g, share.b});
+        if (bounces > sure_bounces && survival < 1.0) {
+            if (!(sampler.uniform() < survival)) {
+                return total;
+            }
+            share = share * (1.0 / survival);
         }
         ray = spawn_ray(hit->point, hit->geometric_normal, direction);
         t_min = 0.0;
