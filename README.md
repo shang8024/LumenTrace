@@ -80,17 +80,17 @@ see.
 
 `path` is a path tracer. It follows light from the viewer back to one
 surface after another, so surfaces light each other, which `whitted` leaves
-out. It is new and does less than `whitted` so far. Light comes from area
-lights and from the background, which it takes to be all around the scene
-like a sky. Surfaces scatter that light evenly, mirrors and glass send it
-on as in `whitted`, and it goes through the holes of an alpha map. Where a
-surface is in part mirror or glass, chance decides for each path which part
-it meets. A highlight (`specular` and `shininess`) is a blurred reflection
-of what is around the mirror direction, and not of lamps alone. Point
-lights are still to come, and ambient light is not used. It lights a scene
-by the laws of physics, which `whitted` does not, so one scene file is not
-equally bright with both. A picture is noisy unless `--pixel-samples` is
-high.
+out. It is new and does less than `whitted` so far. Light comes from the
+surfaces that give it off, such as area lights, and from the background,
+which it takes to be all around the scene like a sky. Surfaces scatter that
+light evenly, mirrors and glass send it on as in `whitted`, and it goes
+through the holes of an alpha map. Where a surface is in part mirror or
+glass, chance decides for each path which part it meets. A highlight
+(`specular` and `shininess`) is a blurred reflection of what is around the
+mirror direction, and not of lamps alone. Point lights are still to come,
+and ambient light is not used. It lights a scene by the laws of physics,
+which `whitted` does not, so one scene file is not equally bright with
+both. A picture is noisy unless `--pixel-samples` is high.
 
 After three bounces a path that has little light left to bring is ended by
 chance, and the paths that go on count for more, which keeps the picture as
@@ -220,8 +220,8 @@ that come with the program.
 | The file | `version` (1), `camera` and `objects`. `background` (black), `ambient_light` (white), `textures`, `materials` and `lights` can be left out |
 | `camera` | `position`, `look_at` and `fov`, the vertical field of view in degrees. `up` is +y if left out. `lens_radius` (0) blurs what is closer or farther than `focus_distance`, which is the distance of `look_at` if left out. It takes several `--pixel-samples` to see it |
 | A texture | `type`, which is `checkerboard` or `image`. A checkerboard has two `colors`, the first for the lower left corner, and `squares`, how many there are across and up. An image has `file`, a PNG file named from the scene file's folder. `repeat`, how many times it fits across and up, is `[1, 1]` if left out. `encoding` says what a PNG file holds: colours on the sRGB curve with `srgb` (default), or values as they are with `linear`, for alpha maps and normal maps |
-| A material | `color` (white), `texture`, the name of one that filters the colour (none), `alpha_map`, the name of a texture whose red says how much of the surface there is at each place, from 0 for a hole to 1 (none), `normal_map`, the name of a texture that says where the surface seems to face at each place (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0) and `ior`, the index of refraction (1.5). Each can be left out, and then has the value given here |
-| A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out |
+| A material | `color` (white), `texture`, the name of one that filters the colour (none), `alpha_map`, the name of a texture whose red says how much of the surface there is at each place, from 0 for a hole to 1 (none), `normal_map`, the name of a texture that says where the surface seems to face at each place (none), `ambient` (1), `diffuse` (0), `specular` (0), `shininess` (32), `reflectivity` (0), `transparency` (0), `ior`, the index of refraction (1.5), and `emission`, the light that the front of the surface gives off (black), which makes the object a light. Each can be left out, and then has the value given here |
+| A light | `type`, which is `point` or `area`. A point light has `position`. An area light is a panel that shines from its front. It starts out as a `quad` does, and `transform` places it. `texture` names one that filters its light (none). For both, `intensity` is white if left out. A light of another shape is an object whose material has `emission` |
 | An object | `shape`, which is `sphere`, `cylinder` or `quad`, and `material`, the name of one. `transform` places the shape in the world |
 
 A transform is a list of steps, which apply in the order they are
@@ -253,6 +253,9 @@ A unit test checks one function.
   the field of view and the aspect ratio one at a time.
 - More than 300,000 rays are sent off the surfaces of a sphere, a cylinder
   and a square, and none may hit the surface it starts from.
+- The points that are spread over a shape when it is a light must lie
+  where a ray meets the shape, and be as close together as its area says,
+  also when the shape is stretched unevenly.
 - Shading tests compare diffuse light and highlights with the Phong
   formula worked out by hand, for lamps in front of a surface and behind
   it.
@@ -389,8 +392,11 @@ folders above it in the table.
   `u` grows, to where `v` grows and out of the surface. So (0.5, 0.5, 1)
   leaves the normal as it is.
 - Light does not fade with distance, and highlights take the colour of the
-  light, as in the classic Phong model. An area light is many small point
-  lights.
+  light, as in the classic Phong model. An area light, like any object that
+  gives off light, is many small point lights spread evenly over its
+  surface, and its `intensity` or `emission` is that of all of them
+  together. This is how `whitted` sees lights. `path` is described under
+  [Render](#render).
 - A hit has a place in the picture that covers the surface: `u` from 0 at
   the left to 1 at the right, and `v` from 0 at the bottom to 1 at the top.
   Seen from outside, the picture is not mirrored.

@@ -126,6 +126,12 @@ Vec3 Transform::normal_to_world(Vec3 normal) const
     return inverse_[0] * normal.x + inverse_[1] * normal.y + inverse_[2] * normal.z;
 }
 
+Vec3 Transform::normal_to_local(Vec3 normal) const
+{
+    // Multiply by the transpose of the linear part.
+    return linear_[0] * normal.x + linear_[1] * normal.y + linear_[2] * normal.z;
+}
+
 Ray Transform::ray_to_local(const Ray& ray) const
 {
     // Translation moves the origin only. A direction has no position.

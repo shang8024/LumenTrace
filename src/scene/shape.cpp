@@ -1,5 +1,7 @@
 #include "scene/shape.h"
 
+#include "core/sampler.h"
+
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
@@ -114,15 +116,39 @@ std::optional<SurfacePoint> Shape::sample_surface(double u, double v) const
 {
     std::optional<SurfacePoint> sample = sample_local_surface(u, v);
     if (sample) {
+        sample->density = density_where(sample->normal);
         sample->point = object_to_world_.point_to_world(sample->point);
         sample->normal = normalized(object_to_world_.normal_to_world(sample->normal));
     }
     return sample;
 }
 
+double Shape::sample_density(const Hit& hit) const
+{
+    return local_area() > 0.0
+               ? density_where(object_to_world_.normal_to_local(hit.geometric_normal))
+               : 0.0;
+}
+
 std::optional<SurfacePoint> Shape::sample_local_surface(double, double) const
 {
     return std::nullopt;
+}
+
+double Shape::local_area() const
+{
+    return 0.0;
+}
+
+double Shape::density_where(Vec3 local_normal) const
+{
+    // In object space the samples are spread evenly. A small square on the surface is a
+    // parallelogram in world space, and the samples on it are as much farther apart as
+    // it is larger.
+    const Vec3 normal = normalized(local_normal);
+    const Vec3 across = object_to_world_.vector_to_world(rotate_z_to(normal, {1.0, 0.0, 0.0}));
+    const Vec3 along = object_to_world_.vector_to_world(rotate_z_to(normal, {0.0, 1.0, 0.0}));
+    return 1.0 / (local_area() * length(cross(across, along)));
 }
 
 Sphere::Sphere(Vec3 center, double radius)
@@ -169,6 +195,22 @@ Shape::LocalSurface Sphere::local_surface_at(Vec3 point, int) const
     };
 }
 
+std::optional<SurfacePoint> Sphere::sample_local_surface(double u, double v) const
+{
+    // A band around a sphere is as large as it is high, as Archimedes found. So equal
+    // steps up the y axis cover equal areas. u goes around the axis as a texture does.
+    const double y = 2.0 * v - 1.0;
+    const double from_axis = std::sqrt(std::max(0.0, 1.0 - y * y));
+    const double angle = 2.0 * std::numbers::pi * (u - 0.5);
+    const Vec3 point{from_axis * std::sin(angle), y, from_axis * std::cos(angle)};
+    return SurfacePoint{.point = point, .normal = point, .uv = local_surface_at(point, 0).uv};
+}
+
+double Sphere::local_area() const
+{
+    return 4.0 * std::numbers::pi;
+}
+
 std::optional<Crossing> Quad::find_local_crossing(const Ray& ray, double t_min,
                                                   double t_max) const
 {
@@ -206,6 +248,11 @@ std::optional<SurfacePoint> Quad::sample_local_surface(double u, double v) const
     return SurfacePoint{.point = {2.0 * u - 1.0, 2.0 * v - 1.0, 0.0},
                         .normal = {0.0, 0.0, 1.0},
                         .uv = {u, v}};
+}
+
+double Quad::local_area() const
+{
+    return 4.0;
 }
 
 std::optional<Crossing> Cylinder::find_local_crossing(const Ray& ray, double t_min,
@@ -257,6 +304,29 @@ Shape::LocalSurface Cylinder::local_surface_at(Vec3 point, int part) const
         .tangent_u = {1.0, 0.0, 0.0},
         .tangent_v = {0.0, 0.0, -y},
     };
+}
+
+std::optional<SurfacePoint> Cylinder::sample_local_surface(double u, double v) const
+{
+    const auto at = [&](Vec3 point, int part) {
+        const LocalSurface surface = local_surface_at(point, part);
+        return SurfacePoint{.point = point, .normal = surface.geometric_normal, .uv = surface.uv};
+    };
+
+    // The wall has an area of 4 pi and each cap one of pi. So the wall gets the first
+    // two thirds of u, where u goes around it as a texture does, and each cap a sixth.
+    if (u < 2.0 / 3.0) {
+        const double angle = 2.0 * std::numbers::pi * (1.5 * u - 0.5);
+        return at({std::sin(angle), 2.0 * v - 1.0, std::cos(angle)}, 0);
+    }
+    const int cap = u < 5.0 / 6.0 ? 1 : -1;
+    const Vec2 disk = unit_square_to_unit_disk(6.0 * u - (cap == 1 ? 4.0 : 5.0), v);
+    return at({disk.x, static_cast<double>(cap), disk.y}, cap);
+}
+
+double Cylinder::local_area() const
+{
+    return 6.0 * std::numbers::pi;
 }
 
 }  // namespace lt

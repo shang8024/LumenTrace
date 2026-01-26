@@ -291,7 +291,8 @@ std::shared_ptr<const Texture> read_texture(const JsonNode& node,
 Material read_material(const JsonNode& node, const Textures& textures)
 {
     node.allow_keys({"color", "texture", "alpha_map", "normal_map", "ambient", "diffuse",
-                     "specular", "shininess", "reflectivity", "transparency", "ior"});
+                     "specular", "shininess", "reflectivity", "transparency", "ior",
+                     "emission"});
     const auto texture = [&](const JsonNode& name) {
         return find_named(textures, "texture", name);
     };
@@ -308,6 +309,7 @@ Material read_material(const JsonNode& node, const Textures& textures)
     read_optional(node, "reflectivity", material.reflectivity, &JsonNode::number_from_0_to_1);
     read_optional(node, "transparency", material.transparency, &JsonNode::number_from_0_to_1);
     read_optional(node, "ior", material.ior, &JsonNode::number_from_1);
+    read_optional(node, "emission", material.emission, &JsonNode::color);
 
     // Allow for the rounding of shares such as 0.7 and 0.3.
     if (material.reflectivity + material.transparency > 1.0 + 1e-9) {

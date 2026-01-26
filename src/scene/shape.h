@@ -52,6 +52,11 @@ struct SurfacePoint {
     Vec3 point;
     Vec3 normal;  // Unit length, pointing out of the surface.
     Vec2 uv;      // As in Hit.
+
+    // For a point from Shape::sample_surface: how close together such points are here
+    // when u and v are spread evenly. It is the share of them that falls on a small patch
+    // around the point, divided by the area of the patch.
+    double density = 0.0;
 };
 
 // A surface defined in its own object space and placed by a transform. A subclass
@@ -72,8 +77,13 @@ public:
     std::optional<Hit> intersect(const Ray& ray, double t_min, double t_max) const;
 
     // The surface point for u and v from 0 to 1. Equal steps cover equal areas in object
-    // space. Empty for a shape that cannot be sampled, and so cannot be a light.
+    // space, and all of the surface is covered. Empty for a shape that cannot be sampled,
+    // and so cannot be a light.
     std::optional<SurfacePoint> sample_surface(double u, double v) const;
+
+    // SurfacePoint::density at a hit on this shape: how close together the points of
+    // sample_surface are there. 0 for a shape that cannot be sampled.
+    double sample_density(const Hit& hit) const;
 
 protected:
     // What the surface is like at a point, in object space.
@@ -92,10 +102,20 @@ protected:
     // part is Crossing::part.
     virtual LocalSurface local_surface_at(Vec3 point, int part) const = 0;
 
-    // As sample_surface, in object space. The normal has any non-zero length.
+    // As sample_surface, in object space. The normal has any non-zero length, and the
+    // density is left for sample_surface to work out. A shape that has this has
+    // local_area too.
     virtual std::optional<SurfacePoint> sample_local_surface(double u, double v) const;
 
+    // The area in object space of the surface that sample_local_surface covers. 0 for a
+    // shape that cannot be sampled.
+    virtual double local_area() const;
+
 private:
+    // How close together the points of sample_surface are where the surface has this
+    // normal in object space, of any non-zero length.
+    double density_where(Vec3 local_normal) const;
+
     Transform object_to_world_;
 };
 
@@ -112,6 +132,8 @@ protected:
     std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
+    std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
+    double local_area() const override;
 };
 
 // A square in the object-space plane z = 0, spanning [-1, 1] on x and y, with its front
@@ -125,6 +147,7 @@ protected:
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
     std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
+    double local_area() const override;
 };
 
 // A closed cylinder of radius 1 around the object-space y axis, with flat caps
@@ -138,6 +161,8 @@ protected:
     std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
+    std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
+    double local_area() const override;
 };
 
 }  // namespace lt

@@ -208,6 +208,22 @@ TEST_CASE("transform: normals stay perpendicular to a sheared surface")
     CHECK(std::abs(dot(moved_like_a_direction, world_a)) > 1.0);
 }
 
+TEST_CASE("transform: a normal goes back to object space")
+{
+    const Transform placed = Transform::translate({5, 0, -3}) * Transform::rotate_y(30) *
+                             Transform::from_axes({1, 0, 0}, {0.7, 1, 0}, {0, 0.2, 3});
+    for (const Vec3 normal : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0.3, -2, 5}}) {
+        CHECK(nearly_equal(placed.normal_to_local(placed.normal_to_world(normal)), normal, 1e-12));
+        CHECK(nearly_equal(placed.normal_to_world(placed.normal_to_local(normal)), normal, 1e-12));
+    }
+
+    // A stretch along x turns the normals of a surface away from x, and going back turns
+    // them toward it again.
+    const Transform stretch = Transform::scale({4, 1, 1});
+    CHECK(nearly_equal(stretch.normal_to_world({1, 1, 0}), {0.25, 1, 0}, 1e-15));
+    CHECK(nearly_equal(stretch.normal_to_local({0.25, 1, 0}), {1, 1, 0}, 1e-15));
+}
+
 TEST_CASE("transform: maps that cannot be inverted are rejected")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();

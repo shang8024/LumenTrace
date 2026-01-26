@@ -34,6 +34,10 @@ public:
     // non-uniform scale and shear. The result is not unit length.
     Vec3 normal_to_world(Vec3 normal) const;
 
+    // The other way: the normal in object space of a surface whose normal in world space
+    // is given. Not unit length either.
+    Vec3 normal_to_local(Vec3 normal) const;
+
     // The direction is not renormalized, so t names the same point in both spaces.
     Ray ray_to_local(const Ray& ray) const;
 

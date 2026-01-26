@@ -387,6 +387,25 @@ TEST_CASE("area light: all of it lights a point")
     }
 }
 
+TEST_CASE("area light: a round lamp lights a point with the part that faces it")
+{
+    Probe probe;
+    probe.scene.ambient_light = {0, 0, 0};
+    probe.material = {.diffuse = 1.0};
+    probe.light_samples = 4096;
+    const Material glowing{.emission = {1.0, 0.5, 0.25}};
+
+    // A ball of radius 1 that is 1000 above shows the point just under half of itself.
+    probe.scene.add_object(std::make_unique<Sphere>(Vec3{0, 1000, 0}, 1.0), glowing);
+    check_nearly_equal(probe.color(), {0.4995, 0.24975, 0.124875}, 2e-3);
+
+    // An upright can shows it the lower cap, which is 1/6 of its surface.
+    probe.scene.objects.clear();
+    probe.scene.add_object(std::make_unique<Cylinder>(Transform::translate({0, 1000, 0})),
+                           glowing);
+    check_nearly_equal(probe.color(), {1.0 / 6.0, 0.5 / 6.0, 0.25 / 6.0}, 2e-3);
+}
+
 TEST_CASE("area light: it shines from its front")
 {
     Probe probe;

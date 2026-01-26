@@ -187,6 +187,7 @@ TEST_CASE("scene file: what is left out has a default")
     CHECK_NEAR(plain.diffuse, 0.0, 0.0);
     CHECK_NEAR(plain.specular, 0.0, 0.0);
     CHECK_NEAR(plain.reflectivity, 0.0, 0.0);
+    CHECK(!plain.is_emissive());
 
     const Scene empty = load_text(R"({"version": 1, "objects": [],
         "camera": {"position": [0, 0, 5], "look_at": [0, 0, 0], "fov": 60}})");
@@ -255,6 +256,25 @@ TEST_CASE("scene file: an area light is a light and an object")
     CHECK(nearly_equal(corner(plain), {1, 1, 0}, 0.0));
     CHECK_COLOR(plain.material.emission, 1, 1, 1);
     CHECK(plain.material.texture == nullptr);
+}
+
+TEST_CASE("scene file: a material can give off light")
+{
+    const Scene scene =
+        load_text(changed(R"("plain": {})", R"("plain": {"emission": [0.5, 1.5, 0]})"));
+    REQUIRE(scene.objects.size() == 3);
+    CHECK_COLOR(scene.objects[1].material.emission, 0.5, 1.5, 0);
+    CHECK(scene.objects[1].material.is_emissive());
+    CHECK(!scene.objects[0].material.is_emissive());
+
+    // Its object is a cylinder, which can be a light as any shape here can.
+    CHECK(scene.objects[1].shape->sample_surface(0.5, 0.5).has_value());
+
+    const std::string colors = "expected 3 numbers that are not negative";
+    CHECK(error_after(R"("plain": {})", R"("plain": {"emission": [1, -1, 0]})") ==
+          "materials.plain.emission: " + colors);
+    CHECK(error_after(R"("plain": {})", R"("plain": {"emission": 2})") ==
+          "materials.plain.emission: " + colors);
 }
 
 TEST_CASE("scene file: a transform's steps apply in the order they are written")

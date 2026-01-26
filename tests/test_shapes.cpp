@@ -48,6 +48,22 @@ private:
     std::mt19937 bits_{1};
 };
 
+// Calls check(shape) for a shape of each kind.
+template <typename Check>
+void for_each_kind(const Transform& object_to_world, Check check)
+{
+    check(Quad{object_to_world});
+    check(Sphere{object_to_world});
+    check(Cylinder{object_to_world});
+}
+
+// Stretched unevenly, sheared, turned and moved.
+Transform uneven_placement()
+{
+    return Transform::translate({3, -1, 2}) * Transform::rotate_z(40) * Transform::rotate_x(25) *
+           Transform::from_axes({1.5, 0, 0}, {0.4, 0.7, 0}, {0, 0.3, 2});
+}
+
 struct Departures {
     int rays = 0;
     int self_hits = 0;
@@ -589,6 +605,99 @@ TEST_CASE("uv: the poles of a sphere have directions too")
         REQUIRE(pole.has_value());
         CHECK(nearly_equal(pole->tangent_u, {1, 0, 0}, 1e-15));
         CHECK(nearly_equal(pole->tangent_v, {0, 0, -y}, 1e-15));
+    }
+}
+
+TEST_CASE("surface samples: a sample is where a ray meets the surface")
+{
+    for_each_kind(uneven_placement(), [](const Shape& shape) {
+        for (int i = 0; i < 12; ++i) {
+            for (int j = 0; j < 12; ++j) {
+                const std::optional<SurfacePoint> sample =
+                    shape.sample_surface((i + 0.37) / 12.0, (j + 0.61) / 12.0);
+                REQUIRE(sample.has_value());
+                CHECK_NEAR(length(sample->normal), 1.0, 1e-12);
+
+                // A ray that arrives along the normal finds the same point, with the
+                // same normal and the same place in a texture.
+                const std::optional<Hit> hit = shape.intersect(
+                    {sample->point + sample->normal, -sample->normal}, 0.0, infinity);
+                REQUIRE(hit.has_value());
+                CHECK_NEAR(hit->t, 1.0, 1e-9);
+                CHECK(hit->front_face);
+                CHECK(nearly_equal(hit->geometric_normal, sample->normal, 1e-9));
+                CHECK_NEAR(hit->uv.x, sample->uv.x, 1e-9);
+                CHECK_NEAR(hit->uv.y, sample->uv.y, 1e-9);
+
+                // The samples are as close together around the hit as around the sample.
+                CHECK(sample->density > 0.0);
+                CHECK_NEAR(shape.sample_density(*hit) / sample->density, 1.0, 1e-9);
+            }
+        }
+    });
+}
+
+TEST_CASE("surface samples: a shape in its own space is covered evenly")
+{
+    // The density is 1 over the area: 4 for the square, 4 pi for the sphere, and 6 pi for
+    // the cylinder, whose wall has 4 pi and whose caps have pi each.
+    const double pi = std::numbers::pi;
+    CHECK_NEAR(Quad{Transform{}}.sample_surface(0.3, 0.8)->density, 0.25, 1e-15);
+    CHECK_NEAR(Sphere{Transform{}}.sample_surface(0.3, 0.8)->density, 0.25 / pi, 1e-15);
+    CHECK_NEAR(Cylinder{Transform{}}.sample_surface(0.3, 0.8)->density, 1.0 / (6.0 * pi), 1e-15);
+    CHECK_NEAR(Cylinder{Transform{}}.sample_surface(0.9, 0.8)->density, 1.0 / (6.0 * pi), 1e-15);
+
+    // A sphere of twice the radius has four times the area.
+    CHECK_NEAR(Sphere(Vec3{1, 2, 3}, 2.0).sample_surface(0.3, 0.8)->density, 0.0625 / pi, 1e-15);
+
+    // As many samples fall on a part as it is large: 2/3 of them on the wall of the
+    // cylinder and 1/6 on each cap, and 1/4 on the sphere above y = 0.5.
+    const int side = 60;
+    int on_wall = 0;
+    int on_top = 0;
+    int on_bottom = 0;
+    int high = 0;
+    const Sphere sphere{Transform{}};
+    const Cylinder cylinder{Transform{}};
+    for (int i = 0; i < side; ++i) {
+        for (int j = 0; j < side; ++j) {
+            const double u = (i + 0.5) / side;
+            const double v = (j + 0.5) / side;
+            const SurfacePoint on_cylinder = cylinder.sample_surface(u, v).value();
+            on_wall += on_cylinder.normal.y == 0.0 ? 1 : 0;
+            on_top += on_cylinder.normal.y > 0.0 ? 1 : 0;
+            on_bottom += on_cylinder.normal.y < 0.0 ? 1 : 0;
+            high += sphere.sample_surface(u, v)->point.y > 0.5 ? 1 : 0;
+        }
+    }
+    CHECK(on_wall == side * side * 2 / 3);
+    CHECK(on_top == side * side / 6);
+    CHECK(on_bottom == side * side / 6);
+    CHECK(high == side * side / 4);
+}
+
+TEST_CASE("surface samples: the density says how close together they are")
+{
+    // A transform that stretches a shape unevenly moves its samples apart unevenly. A
+    // small step of u and one of v from a sample span a patch of the surface, and the
+    // density there is 1 over the size of the patch for a step of 1.
+    const double step = 1e-6;
+    for (const Transform& placement : {Transform{}, uneven_placement()}) {
+        for_each_kind(placement, [&](const Shape& shape) {
+            const auto point = [&](double u, double v) {
+                return shape.sample_surface(u, v).value().point;
+            };
+
+            // On a cylinder, three of these are on the wall and two on each cap.
+            for (const double u : {0.1, 0.35, 0.6, 0.7, 0.79, 0.88, 0.98}) {
+                for (const double v : {0.07, 0.41, 0.77}) {
+                    const Vec3 across = point(u + step, v) - point(u - step, v);
+                    const Vec3 up = point(u, v + step) - point(u, v - step);
+                    const double patch = length(cross(across, up)) / (4.0 * step * step);
+                    CHECK_NEAR(patch * shape.sample_surface(u, v)->density, 1.0, 1e-5);
+                }
+            }
+        });
     }
 }
 
