@@ -94,13 +94,15 @@ void check_same_mean(const Estimate& one, const Estimate& other)
 }
 
 const PathStrategy every_strategy[] = {PathStrategy::uniform, PathStrategy::cosine,
-                                       PathStrategy::lights};
+                                       PathStrategy::lights, PathStrategy::mis};
 
-// The strategies that leave it to chance whether a path finds a lamp. A path that aims
-// at a lamp brings back the more the nearer the lamp is, without limit. In the closed
-// room, where a lamp is as near as one wall is to the next in a corner, the mean of many
-// such paths settles too slowly to be within four standard errors every time.
-const PathStrategy by_chance[] = {PathStrategy::uniform, PathStrategy::cosine};
+// All but PathStrategy::lights. A path that only aims at a lamp brings back the more the
+// nearer the lamp is, without limit. In the closed room, where a lamp is as near as one
+// wall is to the next in a corner, the mean of many such paths settles too slowly to be
+// within four standard errors every time. With mis a near lamp counts for little where a
+// surface aims at it, so there is a limit again.
+const PathStrategy steady_strategies[] = {PathStrategy::uniform, PathStrategy::cosine,
+                                          PathStrategy::mis};
 
 // 1 + ratio + ratio^2 + ... + ratio^last.
 double geometric_sum(double ratio, int last)
@@ -438,12 +440,12 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
         const Color expected{emission.r * geometric_sum(albedo.r, bounces),
                              emission.g * geometric_sum(albedo.g, bounces),
                              emission.b * geometric_sum(albedo.b, bounces)};
-        for (const PathStrategy strategy : by_chance) {
+        for (const PathStrategy strategy : steady_strategies) {
             check_mean(estimate(PathIntegrator{bounces, strategy}, scene, forward), expected);
         }
     }
 
-    // A path that aims at the walls does so from the middle of a wall on its first
+    // A path that only aims at the walls does so from the middle of a wall on its first
     // bounce, where no other wall is near.
     check_mean(estimate(PathIntegrator{1, PathStrategy::lights}, scene, forward),
                emission * (Color{1.0, 1.0, 1.0} + albedo));
@@ -460,7 +462,7 @@ TEST_CASE("path: chance ends the paths that the depth does not")
     // bounces each one ends by chance sooner or later, and the others make up for it.
     const Scene scene = closed_room(
         Material{.color = {0.6, 0.4, 0.2}, .diffuse = 1.0, .emission = {1.0, 2.0, 0.5}});
-    for (const PathStrategy strategy : by_chance) {
+    for (const PathStrategy strategy : steady_strategies) {
         check_mean(estimate(PathIntegrator{1000000, strategy}, scene, forward),
                    {1.0 / 0.4, 2.0 / 0.6, 0.5 / 0.8});
     }
@@ -717,7 +719,7 @@ TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself"
         };
         const Color expected{emission.r * sum(albedo.r), emission.g * sum(albedo.g),
                              emission.b * sum(albedo.b)};
-        for (const PathStrategy strategy : by_chance) {
+        for (const PathStrategy strategy : steady_strategies) {
             check_mean(estimate(PathIntegrator{bounces, strategy}, room, forward), expected);
         }
         if (bounces == 1) {
@@ -728,14 +730,16 @@ TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself"
     // After more bounces, a room whose walls are dark and a quarter mirror, with a ball
     // for a lamp that hangs clear of them. The lamp counts where a wall aims at it, and
     // where a path runs into it from the viewer or from a mirror. No formula says how
-    // bright the wall is, but the two ways to find the lamp must agree on it.
+    // bright the wall is, but the ways to find the lamp must agree on it.
     Scene hung = closed_room(Material{.color = albedo, .diffuse = 1.0, .reflectivity = 0.25});
     hung.add_object(std::make_unique<Sphere>(Vec3{0.3, 0.2, 0.1}, 0.2),
                     Material{.emission = {20.0, 20.0, 20.0}});
     const Estimate found = estimate(PathIntegrator{5, PathStrategy::cosine}, hung, forward);
     const Estimate aimed = estimate(PathIntegrator{5, PathStrategy::lights}, hung, forward);
+    const Estimate shared = estimate(PathIntegrator{5, PathStrategy::mis}, hung, forward);
     CHECK(found.mean.r > 0.5);
     check_same_mean(found, aimed);
+    check_same_mean(found, shared);
 
     // A lamp inside a ball of glass that neither bends nor reflects light looks as it
     // does without the glass. A shadow ray stops at glass, so aiming at this lamp brings
@@ -808,12 +812,74 @@ TEST_CASE("path: a lamp with a picture or with holes is as bright however a path
             estimate(PathIntegrator{5, PathStrategy::cosine}, scene, from_the_side);
         const Estimate aimed =
             estimate(PathIntegrator{5, PathStrategy::lights}, scene, from_the_side);
+        const Estimate shared =
+            estimate(PathIntegrator{5, PathStrategy::mis}, scene, from_the_side);
         CHECK(found.mean.r > 0.05);
         check_same_mean(found, aimed);
+        check_same_mean(found, shared);
     };
     agree_on(std::make_unique<Quad>(placement));
     agree_on(std::make_unique<Sphere>(placement));
     agree_on(std::make_unique<Cylinder>(placement));
+}
+
+TEST_CASE("path: finding a lamp both ways is nearly as good as the better way alone")
+{
+    // Aiming at a lamp and running into it by chance are each bad somewhere. Where both
+    // share the lamp's light, the paths must be far closer to each other than with the
+    // worse way alone. They need not be as close as with the better way: where that way
+    // alone is nearly exact, the share that the other way has still varies. But what the
+    // sharing costs must stay a small part of the light itself.
+    const auto check_sharing = [](const Scene& scene, const Ray& ray, Color expected,
+                                  PathStrategy better_way, PathStrategy worse_way) {
+        const Estimate better = estimate(PathIntegrator{5, better_way}, scene, ray);
+        const Estimate worse = estimate(PathIntegrator{5, worse_way}, scene, ray);
+        const Estimate shared = estimate(PathIntegrator{5, PathStrategy::mis}, scene, ray);
+        check_mean(shared, expected);
+        CHECK(better.deviation.r < 0.2 * worse.deviation.r);
+        CHECK(shared.deviation.r < 0.2 * worse.deviation.r);
+        CHECK(shared.deviation.r < better.deviation.r + 0.3 * expected.r);
+    };
+
+    for (const double degrees : {0.0, 45.0}) {
+        // A small lamp far away, as in the test of aiming: few paths run into it.
+        const Color bright{100.0, 200.0, 400.0};
+        Scene small = scene_with_floor(floor_material);
+        small.add_object(std::make_unique<Sphere>(leaning(degrees) * 5.0, 0.5),
+                         Material{.emission = bright});
+        check_sharing(small, from_above, floor_albedo * bright * (0.01 * leaning(degrees).y),
+                      PathStrategy::lights, PathStrategy::cosine);
+
+        // A large lamp around the mirror direction, as in the test of highlights, but the
+        // highlight is narrow: a shininess of 200. It shows a small part of the lamp, and
+        // few of the points that a path aims at are there.
+        const double t = degrees * std::numbers::pi / 180.0;
+        const Ray ray{{-std::sin(t), std::cos(t), 0}, {std::sin(t), -std::cos(t), 0}};
+        const Color soft{2.0, 1.0, 0.5};
+        const double from_highlight = 2.0 * 0.6 / 202.0 * (1.0 - std::pow(0.75, 101.0));
+        Scene shiny;
+        shiny.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                         Material{.specular = 0.6, .shininess = 200.0});
+        shiny.add_object(std::make_unique<Sphere>(leaning(degrees) * 5.0, 2.5),
+                         Material{.emission = soft});
+        check_sharing(shiny, ray, soft * (from_highlight * std::cos(t)), PathStrategy::cosine,
+                      PathStrategy::lights);
+    }
+
+    // A square lamp of side 2 that is 0.1 above the floor. By the formula in the test of a
+    // lamp's front, with c = 10 / sqrt(101), it takes up 4 / pi * c * atan(c) = 0.992 of
+    // the view from the point below its middle, so nearly every path runs into it. A path
+    // that aims at it brings back hundreds of times more from the point straight above
+    // than from a point near a corner.
+    const double c = 10.0 / std::sqrt(101.0);
+    const double share = 4.0 / std::numbers::pi * c * std::atan(c);
+    CHECK_NEAR(share, 0.992, 0.0005);
+    const Color emission{3.0, 2.0, 1.0};
+    const Ray under_the_lamp{{-3, 0.05, 0}, normalized(Vec3{3, -0.05, 0})};
+    Scene close = scene_with_floor(floor_material);
+    close.add_area_light(Transform::translate({0, 0.1, 0}) * Transform::rotate_x(90), emission);
+    check_sharing(close, under_the_lamp, floor_albedo * emission * share, PathStrategy::cosine,
+                  PathStrategy::lights);
 }
 
 TEST_CASE("path: the random numbers decide the path")
@@ -833,8 +899,9 @@ TEST_CASE("path: each strategy has a name")
     CHECK(parse_path_strategy("uniform") == PathStrategy::uniform);
     CHECK(parse_path_strategy("cosine") == PathStrategy::cosine);
     CHECK(parse_path_strategy("lights") == PathStrategy::lights);
+    CHECK(parse_path_strategy("mis") == PathStrategy::mis);
     CHECK_THROWS_AS(parse_path_strategy("Cosine"), std::invalid_argument);
-    CHECK(path_strategy_names().size() == 3);
+    CHECK(path_strategy_names().size() == 4);
     for (const std::string_view name : path_strategy_names()) {
         static_cast<void>(parse_path_strategy(name));
     }
@@ -851,14 +918,14 @@ TEST_CASE("path: the options set the depth and the strategy")
     CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 2}), scene, forward),
                 two_bounces.r, two_bounces.g, two_bounces.b);
 
-    // The strategy is cosine unless the options say otherwise.
+    // The strategy is mis unless the options say otherwise.
     const Color even = test::seen(PathIntegrator{2, PathStrategy::uniform}, scene, forward);
     CHECK(even.r != two_bounces.r);
     CHECK_COLOR(test::seen(*make_integrator("path", {.max_depth = 2,
                                                      .path_strategy = PathStrategy::uniform}),
                            scene, forward),
                 even.r, even.g, even.b);
-    CHECK_COLOR(test::seen(PathIntegrator{2, PathStrategy::cosine}, scene, forward),
+    CHECK_COLOR(test::seen(PathIntegrator{2, PathStrategy::mis}, scene, forward),
                 two_bounces.r, two_bounces.g, two_bounces.b);
 
     CHECK_THROWS_AS(PathIntegrator{-1}, std::invalid_argument);

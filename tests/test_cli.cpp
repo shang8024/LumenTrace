@@ -89,7 +89,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     CHECK(options.render.height == 512);
     CHECK(options.render.samples_per_pixel == 1);
     CHECK(options.integrator_options.light_samples == 16);
-    CHECK(options.integrator_options.path_strategy == PathStrategy::cosine);
+    CHECK(options.integrator_options.path_strategy == PathStrategy::mis);
     CHECK(options.render.pattern == SamplePattern::jittered);
     CHECK(options.render.seed == 0u);
     CHECK(options.render.threads == hardware_threads());
@@ -211,7 +211,7 @@ TEST_CASE("cli: the number of samples must be a square")
     CHECK(options.integrator_options.light_samples == 64);
 }
 
-TEST_CASE("cli: the strategy is one of three")
+TEST_CASE("cli: the strategy is one of four")
 {
     const auto strategy = [](std::string_view name) {
         return parse({"--scene", "sphere.json", "--output", "a.png", "--strategy", name})
@@ -220,8 +220,9 @@ TEST_CASE("cli: the strategy is one of three")
     CHECK(strategy("uniform") == PathStrategy::uniform);
     CHECK(strategy("cosine") == PathStrategy::cosine);
     CHECK(strategy("lights") == PathStrategy::lights);
+    CHECK(strategy("mis") == PathStrategy::mis);
     CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--strategy", "best"}) ==
-          "unknown strategy 'best'; choose one of: uniform, cosine, lights");
+          "unknown strategy 'best'; choose one of: uniform, cosine, lights, mis");
 }
 
 TEST_CASE("cli: the sampler is one of three")

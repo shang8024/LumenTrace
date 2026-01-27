@@ -61,7 +61,7 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
-| `--strategy NAME` | How `path` looks for light from a surface. With `uniform` a path goes on in any direction. With `cosine` (default) it goes on more often near the normal, and for a highlight near the mirror direction, which gives less noise. `lights` does the same and also looks straight at a lamp from each surface, which gives far less noise when lamps are small |
+| `--strategy NAME` | How `path` looks for light from a surface. With `uniform` a path goes on in any direction. With `cosine` it goes on more often near the normal, and for a highlight near the mirror direction, which gives less noise. `lights` does the same and also looks straight at a lamp from each surface, which gives far less noise when lamps are small. `mis` (default) lets a lamp count both where a surface looks at it and where a path runs into it, each where it does well |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -110,11 +110,20 @@ lamp: chance picks one and a point on it, and its light counts if nothing
 is in the way. Every strategy finds point lights so. `--strategy lights`
 finds the objects that give off light in the same way, and their light then
 counts there and not again when a path runs into them. The picture is the
-same in the end, with far less noise when lamps are small. Right next to a
-lamp it is the other way round: the point that a surface aims at can be
-very close, a few paths bring back far too much light, and they show as
-bright specks. Light that reaches a surface by way of a mirror or through
-glass still comes only with the paths that run into the lamp.
+same in the end, with far less noise when lamps are small. Light that
+reaches a surface by way of a mirror or through glass still comes only with
+the paths that run into the lamp.
+
+Neither way to find a lamp is good everywhere. Right next to a lamp, the
+point that a surface aims at can be very close, a few paths bring back far
+too much light, and they show as bright specks. And a narrow highlight
+shows only a small part of a large lamp, which aiming seldom picks. In both
+places a path that runs into the lamp does better. `--strategy mis`, the
+default, does both at each surface and shares the lamp's light between
+them: each way counts the more, the likelier it was to find the lamp in
+that direction. This is multiple importance sampling with the power
+heuristic. No place in the picture then does much worse than with the
+better of the two ways alone, however badly the other one does there.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -303,7 +312,11 @@ A unit test checks one function.
   from the front. A lamp must count once: in a room with mirrors, behind
   clear glass, and when its shape cannot be aimed at. Paths that aim at a
   small lamp must be far closer to each other than paths that find it by
-  chance.
+  chance. When both ways to find a lamp share its light, paths must be far
+  closer to each other than with the worse way alone, and what the sharing
+  costs against the better way must be a small part of the light itself:
+  for a small lamp, for a large lamp in a narrow highlight, and for a lamp
+  right over a surface.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

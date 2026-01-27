@@ -19,6 +19,9 @@ enum class PathStrategy {
               // near the mirror direction for a highlight.
     lights,   // As cosine, and the surface also looks straight at a lamp, so that the
               // path need not run into one by chance.
+    mis,      // As lights, but a lamp also counts when the path runs into it. Each of the
+              // two ways to find it counts the more, the likelier it was to find it
+              // (multiple importance sampling).
 };
 
 // The names parse_path_strategy accepts, in the order of the strategies.
@@ -38,7 +41,7 @@ struct IntegratorOptions {
     int light_samples = 16;
 
     // For the path tracer.
-    PathStrategy path_strategy = PathStrategy::cosine;
+    PathStrategy path_strategy = PathStrategy::mis;
 };
 
 // Decides the colour seen along one ray. Each lighting method is one
@@ -112,6 +115,11 @@ private:
 // the way. With PathStrategy::lights the objects that give off light are among those it
 // picks from, if their shapes can be sampled. The light of such an object then counts
 // there, and not again when the path runs into the object next.
+//
+// Aiming works well for a small lamp, which few paths run into. It works badly for a lamp
+// that is close by or that a narrow highlight shows: there a path that runs into the lamp
+// does better. PathStrategy::mis uses both and shares the lamp's light between them by
+// the power heuristic, so that each counts where it is the better one.
 //
 // After three bounces chance ends a path, the sooner the less light it has left to bring
 // (Russian roulette). The paths that go on count for more, so the mean is the same as

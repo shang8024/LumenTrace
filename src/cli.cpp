@@ -178,7 +178,7 @@ std::string usage()
            "                      any surface; 0 turns them off (default 5)\n"
            "  --strategy NAME     How a path looks for light: " + join(path_strategy_names()) +
            "\n"
-           "                      (default cosine)\n"
+           "                      (default mis)\n"
            "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";
 }
