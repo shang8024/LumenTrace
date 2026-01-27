@@ -625,6 +625,7 @@ TEST_CASE("surface samples: a sample is where a ray meets the surface")
                 REQUIRE(hit.has_value());
                 CHECK_NEAR(hit->t, 1.0, 1e-9);
                 CHECK(hit->front_face);
+                CHECK(hit->shape == &shape);
                 CHECK(nearly_equal(hit->geometric_normal, sample->normal, 1e-9));
                 CHECK_NEAR(hit->uv.x, sample->uv.x, 1e-9);
                 CHECK_NEAR(hit->uv.y, sample->uv.y, 1e-9);
@@ -772,6 +773,7 @@ TEST_CASE("scene: the nearest object wins in either order")
         const std::optional<Hit> hit = scene.closest_hit({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
         REQUIRE(hit.has_value());
         CHECK(hit->material == &sphere.material);
+        CHECK(hit->shape == sphere.shape.get());
         CHECK_NEAR(hit->t, 2.0, 1e-12);
         CHECK_NEAR(hit->material->color.r, 1.0, 0.0);
     }

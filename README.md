@@ -61,7 +61,7 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
-| `--strategy NAME` | How `path` chooses where a path goes on from a surface: `uniform` takes any direction, and `cosine` (default) takes more often those near the normal, and for a highlight those near the mirror direction, which gives less noise |
+| `--strategy NAME` | How `path` looks for light from a surface. With `uniform` a path goes on in any direction. With `cosine` (default) it goes on more often near the normal, and for a highlight near the mirror direction, which gives less noise. `lights` does the same and also looks straight at a lamp from each surface, which gives far less noise when lamps are small |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -80,17 +80,18 @@ see.
 
 `path` is a path tracer. It follows light from the viewer back to one
 surface after another, so surfaces light each other, which `whitted` leaves
-out. It is new and does less than `whitted` so far. Light comes from the
-surfaces that give it off, such as area lights, and from the background,
-which it takes to be all around the scene like a sky. Surfaces scatter that
-light evenly, mirrors and glass send it on as in `whitted`, and it goes
-through the holes of an alpha map. Where a surface is in part mirror or
-glass, chance decides for each path which part it meets. A highlight
-(`specular` and `shininess`) is a blurred reflection of what is around the
-mirror direction, and not of lamps alone. Point lights are still to come,
-and ambient light is not used. It lights a scene by the laws of physics,
-which `whitted` does not, so one scene file is not equally bright with
-both. A picture is noisy unless `--pixel-samples` is high.
+out. Light comes from the surfaces that give it off, such as area lights,
+from point lights, and from the background, which it takes to be all around
+the scene like a sky. Surfaces scatter that light evenly, mirrors and glass
+send it on as in `whitted`, and it goes through the holes of an alpha map.
+Where a surface is in part mirror or glass, chance decides for each path
+which part it meets. A highlight (`specular` and `shininess`) is a blurred
+reflection of what is around the mirror direction, and not of lamps alone.
+Ambient light is not used. It lights a scene by the laws of physics, which
+`whitted` does not: a point light is weaker the farther away it is, by the
+square of the distance, and a lamp is as bright as it is large. So one
+scene file is not equally bright with both. A picture is noisy unless
+`--pixel-samples` is high.
 
 After three bounces a path that has little light left to bring is ended by
 chance, and the paths that go on count for more, which keeps the picture as
@@ -102,6 +103,18 @@ direction counts, and for a highlight near the mirror direction
 (`--strategy cosine`). With `--strategy uniform` every direction is as
 likely as any other. Both give the same picture in the end, but the first
 has less noise for as many samples.
+
+A path seldom runs into a small lamp, and never into a point light, which
+has no size. So each surface that scatters a path also looks straight at a
+lamp: chance picks one and a point on it, and its light counts if nothing
+is in the way. Every strategy finds point lights so. `--strategy lights`
+finds the objects that give off light in the same way, and their light then
+counts there and not again when a path runs into them. The picture is the
+same in the end, with far less noise when lamps are small. Right next to a
+lamp it is the other way round: the point that a surface aims at can be
+very close, a few paths bring back far too much light, and they show as
+bright specks. Light that reaches a surface by way of a mirror or through
+glass still comes only with the paths that run into the lamp.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -277,11 +290,20 @@ A unit test checks one function.
   off light, each bounce must add the share that the formula gives, and with
   no limit to the bounces the light must add up to the sum of that series.
   The mean of 40,000 paths must be within four standard errors of the answer,
-  with either strategy. In even light every path of the cosine strategy must
+  with every strategy. In even light every path of the cosine strategy must
   bring back the same, and a mirror ball and a clear glass ball must send on
   all the light that meets them. A pane of glass must reflect as many paths
   as Fresnel's equations say. A highlight must send on the share of even
   light, and of the light of a round lamp, that its formula gives.
+- Lamps are tried in the same way. A point light must light a floor by the
+  formula for its distance and angle, with no noise at all, and a screen
+  with holes must let its share of that light past. A square lamp, a
+  stretched ball and a can over a floor must each light it by what they take
+  up of the view, whether paths run into the lamp or aim at it, and only
+  from the front. A lamp must count once: in a room with mirrors, behind
+  clear glass, and when its shape cannot be aimed at. Paths that aim at a
+  small lamp must be far closer to each other than paths that find it by
+  chance.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

@@ -96,10 +96,10 @@ int lit_pixels_in_row(const Image& image, int y)
 }
 
 // Whether a scene has light that the path tracer follows: not ambient light, which is all
-// that lights some scenes, and not point lights.
+// that lights some scenes.
 bool lights_paths(const Scene& scene)
 {
-    return is_lit(scene.background) ||
+    return is_lit(scene.background) || !scene.point_lights.empty() ||
            std::any_of(scene.objects.begin(), scene.objects.end(),
                        [](const SceneObject& object) { return object.material.is_emissive(); });
 }

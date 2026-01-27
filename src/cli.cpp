@@ -176,8 +176,8 @@ std::string usage()
            "                      (default whitted)\n"
            "  --max-depth N       Bounces of a ray: off mirrors and glass, or with path off\n"
            "                      any surface; 0 turns them off (default 5)\n"
-           "  --strategy NAME     Where a path goes on from a surface: " +
-           join(path_strategy_names()) + "\n"
+           "  --strategy NAME     How a path looks for light: " + join(path_strategy_names()) +
+           "\n"
            "                      (default cosine)\n"
            "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";

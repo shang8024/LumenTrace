@@ -99,6 +99,7 @@ Hit Shape::hit_at(const Ray& ray, const Crossing& crossing) const
         .tangent_u = object_to_world_.vector_to_world(surface.tangent_u),
         .tangent_v = object_to_world_.vector_to_world(surface.tangent_v),
         .shading_normal = normal,
+        .shape = this,
     };
     if (const std::optional<Vec3> other_normal = surface.shading_normal) {
         hit.shading_normal = normalized(object_to_world_.normal_to_world(*other_normal));
@@ -125,7 +126,7 @@ std::optional<SurfacePoint> Shape::sample_surface(double u, double v) const
 
 double Shape::sample_density(const Hit& hit) const
 {
-    return local_area() > 0.0
+    return can_be_sampled()
                ? density_where(object_to_world_.normal_to_local(hit.geometric_normal))
                : 0.0;
 }

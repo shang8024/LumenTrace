@@ -11,12 +11,14 @@
 
 namespace lt {
 
-// How the path tracer chooses the direction in which a path goes on from a surface. Each
-// gives the same picture with enough samples. The later ones need fewer.
+// How the path tracer looks for light from a surface that scatters it. Each gives the same
+// picture with enough samples. The later ones need fewer.
 enum class PathStrategy {
-    uniform,  // Any direction over the surface, each as likely.
+    uniform,  // The path goes on in any direction over the surface, each as likely.
     cosine,   // More often near the normal, from where a surface gets more light, and
               // near the mirror direction for a highlight.
+    lights,   // As cosine, and the surface also looks straight at a lamp, so that the
+              // path need not run into one by chance.
 };
 
 // The names parse_path_strategy accepts, in the order of the strategies.
@@ -91,9 +93,11 @@ private:
 // it finds on the way. So surfaces light each other, which the other integrators leave
 // out. Each call follows one path, and a pixel is the mean of many.
 //
-// Light comes from the fronts of surfaces that give it off and from the background,
-// which is all around the scene. Point lights do not shine yet, and ambient light is not
-// used: it stands in for the light that surfaces send each other.
+// Light comes from the fronts of surfaces that give it off, from point lights and from
+// the background, which is all around the scene. The intensity of a point light is its
+// power for each unit of solid angle, so it lights a surface less the farther away it is,
+// by the square of the distance. Ambient light is not used: it stands in for the light
+// that surfaces send each other.
 //
 // Chance decides which share of a surface a path meets. Its mirror share
 // (Material::reflectivity) sends the path on as a mirror does. Its glass share
@@ -102,6 +106,12 @@ private:
 // evenly, in the surface colour (Material::diffuse), and has a highlight around the
 // direction in which a mirror would send the light (Material::specular and shininess).
 // Where the surface has a hole, a path goes through.
+//
+// No path runs into a point light. So each surface that scatters a path looks straight at
+// one of them, which chance picks, and counts it for all of them, unless something is in
+// the way. With PathStrategy::lights the objects that give off light are among those it
+// picks from, if their shapes can be sampled. The light of such an object then counts
+// there, and not again when the path runs into the object next.
 //
 // After three bounces chance ends a path, the sooner the less light it has left to bring
 // (Russian roulette). The paths that go on count for more, so the mean is the same as

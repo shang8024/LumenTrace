@@ -211,7 +211,7 @@ TEST_CASE("cli: the number of samples must be a square")
     CHECK(options.integrator_options.light_samples == 64);
 }
 
-TEST_CASE("cli: the strategy is one of two")
+TEST_CASE("cli: the strategy is one of three")
 {
     const auto strategy = [](std::string_view name) {
         return parse({"--scene", "sphere.json", "--output", "a.png", "--strategy", name})
@@ -219,8 +219,9 @@ TEST_CASE("cli: the strategy is one of two")
     };
     CHECK(strategy("uniform") == PathStrategy::uniform);
     CHECK(strategy("cosine") == PathStrategy::cosine);
+    CHECK(strategy("lights") == PathStrategy::lights);
     CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--strategy", "best"}) ==
-          "unknown strategy 'best'; choose one of: uniform, cosine");
+          "unknown strategy 'best'; choose one of: uniform, cosine, lights");
 }
 
 TEST_CASE("cli: the sampler is one of three")

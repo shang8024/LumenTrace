@@ -11,8 +11,10 @@
 #include <initializer_list>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 using namespace lt;
 
@@ -79,13 +81,81 @@ Scene closed_room(const Material& wall)
     return scene;
 }
 
-const PathStrategy both_strategies[] = {PathStrategy::uniform, PathStrategy::cosine};
+// Two estimates of the same thing differ by no more than chance allows: by four times the
+// standard error of their difference.
+void check_same_mean(const Estimate& one, const Estimate& other)
+{
+    const auto margin = [&](double first, double second) {
+        return 4.0 * std::sqrt(first * first / one.paths + second * second / other.paths) + 1e-9;
+    };
+    CHECK_NEAR(one.mean.r, other.mean.r, margin(one.deviation.r, other.deviation.r));
+    CHECK_NEAR(one.mean.g, other.mean.g, margin(one.deviation.g, other.deviation.g));
+    CHECK_NEAR(one.mean.b, other.mean.b, margin(one.deviation.b, other.deviation.b));
+}
+
+const PathStrategy every_strategy[] = {PathStrategy::uniform, PathStrategy::cosine,
+                                       PathStrategy::lights};
+
+// The strategies that leave it to chance whether a path finds a lamp. A path that aims
+// at a lamp brings back the more the nearer the lamp is, without limit. In the closed
+// room, where a lamp is as near as one wall is to the next in a corner, the mean of many
+// such paths settles too slowly to be within four standard errors every time.
+const PathStrategy by_chance[] = {PathStrategy::uniform, PathStrategy::cosine};
 
 // 1 + ratio + ratio^2 + ... + ratio^last.
 double geometric_sum(double ratio, int last)
 {
     return (1.0 - std::pow(ratio, last + 1)) / (1.0 - ratio);
 }
+
+// A level floor through the origin, from -1 to 1 each way. Its upper side is the front.
+Scene scene_with_floor(const Material& floor)
+{
+    Scene scene;
+    scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)), floor);
+    return scene;
+}
+
+// A floor that scatters 0.8 of the red light, 0.4 of the green and 0.2 of the blue.
+const Material floor_material{.color = {1.0, 0.5, 0.25}, .diffuse = 0.8};
+const Color floor_albedo{0.8, 0.4, 0.2};
+
+// The viewer looks at the middle of the floor, from straight above and from far to the
+// side, where no lamp over the floor is in the way.
+const Ray from_above{{0, 1, 0}, {0, -1, 0}};
+const Ray from_the_side{{-3, 0.5, 0}, normalized(Vec3{3, -0.5, 0})};
+
+// The direction at an angle to the floor's normal, leaning toward +x.
+Vec3 leaning(double degrees)
+{
+    const double angle = degrees * std::numbers::pi / 180.0;
+    return {std::sin(angle), std::cos(angle), 0.0};
+}
+
+// The square of Quad as a shape that cannot say where its surface is. So nothing can aim
+// at it.
+class PlainSquare final : public Shape {
+public:
+    using Shape::Shape;
+
+protected:
+    std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
+                                                double t_max) const override
+    {
+        const double t = -ray.origin.z / ray.direction.z;
+        const Vec3 point = ray.at(t);
+        const bool inside = std::abs(point.x) <= 1.0 && std::abs(point.y) <= 1.0;
+        return t > t_min && t < t_max && inside ? std::optional{Crossing{.t = t}} : std::nullopt;
+    }
+
+    LocalSurface local_surface_at(Vec3 point, int) const override
+    {
+        return {.geometric_normal = {0, 0, 1},
+                .uv = {0.5 * (point.x + 1.0), 0.5 * (point.y + 1.0)},
+                .tangent_u = {1, 0, 0},
+                .tangent_v = {0, 1, 0}};
+    }
+};
 
 }  // namespace
 
@@ -106,9 +176,11 @@ TEST_CASE("path: a surface gives off light from its front only")
     scene.add_area_light(Transform::translate({0, 0, -1}), {3, 2, 1});
     const Ray from_behind{{0, 0, -2}, {0, 0, 1}};
     for (const int depth : {0, 5}) {
-        const PathIntegrator integrator(depth);
-        CHECK_COLOR(test::seen(integrator, scene, forward), 3, 2, 1);
-        CHECK_COLOR(test::seen(integrator, scene, from_behind), 0, 0, 0);
+        for (const PathStrategy strategy : every_strategy) {
+            const PathIntegrator integrator(depth, strategy);
+            CHECK_COLOR(test::seen(integrator, scene, forward), 3, 2, 1);
+            CHECK_COLOR(test::seen(integrator, scene, from_behind), 0, 0, 0);
+        }
     }
 }
 
@@ -157,7 +229,7 @@ TEST_CASE("path: chance decides which share of a surface a path meets")
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
                      Material{.diffuse = 0.8, .reflectivity = 0.25});
-    for (const PathStrategy strategy : both_strategies) {
+    for (const PathStrategy strategy : every_strategy) {
         check_mean(estimate(PathIntegrator{5, strategy}, scene, forward), {0.85, 0.85, 0.85});
     }
 }
@@ -187,7 +259,7 @@ TEST_CASE("path: a highlight sends on its share of even light")
         Scene scene;
         scene.background = {1, 1, 1};
         scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)), each.material);
-        for (const PathStrategy strategy : both_strategies) {
+        for (const PathStrategy strategy : every_strategy) {
             check_mean(estimate(PathIntegrator{5, strategy}, scene, down),
                        {each.expected, each.expected, each.expected});
         }
@@ -212,7 +284,7 @@ TEST_CASE("path: a highlight seen from the side loses the light that would go in
         const double expected = 0.9 * 2.0 / 3.0 *
                                 (std::sin(t) + (std::numbers::pi - t) * std::cos(t)) /
                                 std::numbers::pi;
-        for (const PathStrategy strategy : both_strategies) {
+        for (const PathStrategy strategy : every_strategy) {
             check_mean(estimate(PathIntegrator{5, strategy}, scene, ray),
                        {expected, expected, expected});
         }
@@ -254,7 +326,7 @@ TEST_CASE("path: a highlight shows a lamp that is around the mirror direction")
                         Material{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0});
         both.add_object(std::make_unique<Sphere>(mirror_direction * 5.0, 2.5),
                         Material{.emission = emission});
-        for (const PathStrategy strategy : both_strategies) {
+        for (const PathStrategy strategy : every_strategy) {
             check_mean(estimate(PathIntegrator{5, strategy}, both, ray),
                        emission * ((from_highlight + from_diffuse) * std::cos(t)));
         }
@@ -268,7 +340,9 @@ TEST_CASE("path: a mirror shows what is in front of it")
     scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0, -1})),
                      Material{.reflectivity = 1.0});
     scene.add_area_light(Transform::translate({0, 0, 1}) * Transform::rotate_y(180), {3, 2, 1});
-    CHECK_COLOR(test::seen(PathIntegrator{1}, scene, forward), 3, 2, 1);
+    for (const PathStrategy strategy : every_strategy) {
+        CHECK_COLOR(test::seen(PathIntegrator{1, strategy}, scene, forward), 3, 2, 1);
+    }
 
     // Going on from a mirror is a bounce.
     CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 0, 0, 0);
@@ -364,10 +438,15 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
         const Color expected{emission.r * geometric_sum(albedo.r, bounces),
                              emission.g * geometric_sum(albedo.g, bounces),
                              emission.b * geometric_sum(albedo.b, bounces)};
-        for (const PathStrategy strategy : both_strategies) {
+        for (const PathStrategy strategy : by_chance) {
             check_mean(estimate(PathIntegrator{bounces, strategy}, scene, forward), expected);
         }
     }
+
+    // A path that aims at the walls does so from the middle of a wall on its first
+    // bounce, where no other wall is near.
+    check_mean(estimate(PathIntegrator{1, PathStrategy::lights}, scene, forward),
+               emission * (Color{1.0, 1.0, 1.0} + albedo));
 
     // Without a bounce there is nothing to estimate.
     CHECK_COLOR(test::seen(PathIntegrator{0}, scene, forward), 1.0, 2.0, 0.5);
@@ -381,7 +460,7 @@ TEST_CASE("path: chance ends the paths that the depth does not")
     // bounces each one ends by chance sooner or later, and the others make up for it.
     const Scene scene = closed_room(
         Material{.color = {0.6, 0.4, 0.2}, .diffuse = 1.0, .emission = {1.0, 2.0, 0.5}});
-    for (const PathStrategy strategy : both_strategies) {
+    for (const PathStrategy strategy : by_chance) {
         check_mean(estimate(PathIntegrator{1000000, strategy}, scene, forward),
                    {1.0 / 0.4, 2.0 / 0.6, 0.5 / 0.8});
     }
@@ -423,9 +502,318 @@ TEST_CASE("path: light that a normal map sends into the surface is lost")
         Material{.diffuse = 0.8,
                  .normal_map = std::make_shared<CheckerTexture>(as_color, Color{}, 1, 1)});
     const Ray down{{0, 1, 0}, {0, -1, 0}};
-    for (const PathStrategy strategy : both_strategies) {
+    for (const PathStrategy strategy : every_strategy) {
         check_mean(estimate(PathIntegrator{5, strategy}, scene, down), {0.6, 0.6, 0.6});
     }
+}
+
+TEST_CASE("path: a point light lights a surface less the farther away it is")
+{
+    // A point has no size, so no path can run into one. Every surface that a path bounces
+    // off looks for the point lights instead. The intensity is the light's power for each
+    // unit of solid angle. From a distance d, at an angle t to the normal, a surface that
+    // scatters light evenly sends back
+    //   albedo / pi * intensity * cos t / d^2.
+    // Nothing of this is left to chance, so every path brings the same.
+    const Color intensity{5.0, 10.0, 20.0};
+    for (const double degrees : {0.0, 60.0}) {
+        for (const double distance : {0.5, 3.0}) {
+            Scene scene = scene_with_floor(floor_material);
+            scene.point_lights.push_back({leaning(degrees) * distance, intensity});
+            const Color expected =
+                floor_albedo * intensity *
+                (leaning(degrees).y / (std::numbers::pi * distance * distance));
+            for (const PathStrategy strategy : every_strategy) {
+                const Estimate seen =
+                    estimate(PathIntegrator{5, strategy}, scene, from_above, 200);
+                check_mean(seen, expected);
+                CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+            }
+
+            // Light that comes by way of a surface has made a bounce.
+            CHECK_COLOR(test::seen(PathIntegrator{0}, scene, from_above), 0, 0, 0);
+        }
+    }
+
+    // A light under the floor does not reach the side that the viewer sees.
+    Scene scene = scene_with_floor(floor_material);
+    scene.point_lights.push_back({{0.5, -1, 0}, intensity});
+    for (const PathStrategy strategy : every_strategy) {
+        CHECK_COLOR(test::seen(PathIntegrator{5, strategy}, scene, from_above), 0, 0, 0);
+    }
+}
+
+TEST_CASE("path: a point light shows in a highlight")
+{
+    // The viewer looks straight down, so the mirror direction is the normal. A point light
+    // at an angle a to it, 2 away, comes back as
+    //   (albedo + specular * cos^shininess a) / pi * intensity * cos a / 2^2,
+    // of which the second part is the highlight. It is brightest when the light is where
+    // a mirror would show it.
+    for (const double degrees : {0.0, 30.0}) {
+        Scene scene =
+            scene_with_floor(Material{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0});
+        scene.point_lights.push_back({leaning(degrees) * 2.0, {4, 8, 16}});
+        const double cosine = leaning(degrees).y;
+        const double share = (0.5 + 0.6 * std::pow(cosine, 10.0)) / std::numbers::pi * cosine;
+        for (const PathStrategy strategy : every_strategy) {
+            const Estimate seen = estimate(PathIntegrator{5, strategy}, scene, from_above, 200);
+            check_mean(seen, {share, 2.0 * share, 4.0 * share});
+            CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+        }
+    }
+}
+
+TEST_CASE("path: each of several point lights counts")
+{
+    // A red light straight above a white floor, and a blue one twice as far away and four
+    // times as strong. Each alone makes the floor 1 bright. A path looks for one of them,
+    // which chance picks, and counts it twice to stand for the other too.
+    const double pi = std::numbers::pi;
+    Scene scene = scene_with_floor(Material{.diffuse = 1.0});
+    scene.point_lights.push_back({{0, 1, 0}, {pi, 0, 0}});
+    scene.point_lights.push_back({{0, 2, 0}, {0, 0, 4.0 * pi}});
+    for (const PathStrategy strategy : every_strategy) {
+        const Estimate seen = estimate(PathIntegrator{5, strategy}, scene, from_above);
+        check_mean(seen, {1.0, 0.0, 1.0});
+        CHECK_NEAR(seen.deviation.r, 1.0, 0.01);
+        CHECK_NEAR(seen.deviation.b, 1.0, 0.01);
+    }
+}
+
+TEST_CASE("path: what is between a surface and a lamp shades the surface")
+{
+    // A square halfway between a white floor and a lamp 2 above it. The viewer looks past
+    // the square from the side.
+    const double pi = std::numbers::pi;
+    const Ray past{{-2, 2, 0}, normalized(Vec3{1, -1, 0})};
+    const auto screened_by = [](const Material& screen) {
+        Scene scene = scene_with_floor(Material{.diffuse = 1.0});
+        scene.add_object(std::make_unique<Quad>(Transform::translate({0, 1, 0}) *
+                                                Transform::rotate_x(-90) * Transform::scale(0.5)),
+                         screen);
+        return scene;
+    };
+    const Material opaque{};
+    const Material quarter{
+        .alpha_map = std::make_shared<CheckerTexture>(Color{0.25, 0, 0}, Color{}, 1, 1)};
+
+    for (const PathStrategy strategy : every_strategy) {
+        const PathIntegrator integrator(5, strategy);
+
+        // A point light there makes the floor 1 bright. A screen that lets nothing
+        // through leaves it dark, and one that is there for a quarter lets 3/4 of the
+        // light past. The shadow ray counts that share, so every path brings the same.
+        for (const bool holes : {false, true}) {
+            Scene scene = screened_by(holes ? quarter : opaque);
+            scene.point_lights.push_back({{0, 2, 0}, {4.0 * pi, 4.0 * pi, 4.0 * pi}});
+            const Estimate seen = estimate(integrator, scene, past, 200);
+            const double expected = holes ? 0.75 : 0.0;
+            check_mean(seen, {expected, expected, expected});
+            CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+        }
+
+        // A ball of radius 0.2 for a lamp is a cone of directions with sin a = 0.1, and
+        // 0.01 of its light comes back from the floor. A path that runs into the screen
+        // on its way to the lamp gets through three times out of four.
+        for (const bool holes : {false, true}) {
+            Scene scene = screened_by(holes ? quarter : opaque);
+            scene.add_object(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.2),
+                             Material{.emission = {100, 200, 400}});
+            const double share = holes ? 0.75 : 0.0;
+            check_mean(estimate(integrator, scene, past), {share, 2.0 * share, 4.0 * share});
+        }
+    }
+}
+
+TEST_CASE("path: a lamp lights a surface with its front only")
+{
+    // A square lamp of side 2, level, one unit above the floor. For the point below its
+    // middle it takes up
+    //   4 / pi * atan(1 / sqrt(2)) / sqrt(2) = 0.554
+    // of the directions above the floor, when each counts by its cosine. So that share of
+    // the lamp's light, times the albedo, comes back if the lamp faces the floor.
+    const double share = 4.0 / std::numbers::pi * std::atan(std::sqrt(0.5)) * std::sqrt(0.5);
+    CHECK_NEAR(share, 0.554, 0.0005);
+    const Color emission{3.0, 2.0, 1.0};
+    for (const PathStrategy strategy : every_strategy) {
+        const PathIntegrator integrator(5, strategy);
+        Scene lit = scene_with_floor(floor_material);
+        lit.add_area_light(Transform::translate({0, 1, 0}) * Transform::rotate_x(90), emission);
+        check_mean(estimate(integrator, lit, from_the_side), floor_albedo * emission * share);
+
+        // Turned over, it shows the floor its back.
+        Scene unlit = scene_with_floor(floor_material);
+        unlit.add_area_light(Transform::translate({0, 1, 0}) * Transform::rotate_x(-90),
+                             emission);
+        check_mean(estimate(integrator, unlit, from_the_side, 2000), {});
+    }
+}
+
+TEST_CASE("path: a path that aims at a small lamp need not find it by chance")
+{
+    // A ball of radius 0.5 whose centre is 5 away is a cone of directions with
+    // sin a = 0.1. When the cone is at an angle t to the normal, the floor sends back
+    // albedo * sin^2 a * cos t of the lamp's light. One path in a hundred runs into the
+    // lamp by chance. A path that aims at it sees it whenever the point it aims at is on
+    // the near side.
+    const Color emission{100.0, 200.0, 400.0};
+    for (const double degrees : {0.0, 45.0}) {
+        Scene scene = scene_with_floor(floor_material);
+        scene.add_object(std::make_unique<Sphere>(leaning(degrees) * 5.0, 0.5),
+                         Material{.emission = emission});
+        const Color expected = floor_albedo * emission * (0.01 * leaning(degrees).y);
+        const Estimate found = estimate(PathIntegrator{5, PathStrategy::cosine}, scene, from_above);
+        const Estimate aimed = estimate(PathIntegrator{5, PathStrategy::lights}, scene, from_above);
+        check_mean(found, expected);
+        check_mean(aimed, expected);
+        CHECK(aimed.deviation.r < 0.2 * found.deviation.r);
+    }
+}
+
+TEST_CASE("path: a lamp of any shape lights a surface by what it takes up of the view")
+{
+    // What a lamp sends to a point depends on its outline as seen from there, and not on
+    // its shape. Seen along its axis, a stretched ball and a can both have a round
+    // outline, a cone of directions of some half angle a, and a floor straight below
+    // sends back albedo * sin^2 a of the lamp's light.
+    //   A ball of radius 1, stretched to 3 along the axis, with its centre 5 away:
+    //     sin^2 a = 1 / (1 + 5^2 - 3^2) = 1/17.
+    //   A can of radius 1 whose near lid is 2 away:
+    //     sin^2 a = 1 / (1 + 2^2) = 1/5.
+    // The points that a path aims at are closer together on some parts of the stretched
+    // ball than on others. On the can they are on the wall and on both lids, of which
+    // only the near lid faces the floor.
+    const Color emission{3.0, 2.0, 1.0};
+    Scene ball = scene_with_floor(floor_material);
+    ball.add_object(
+        std::make_unique<Sphere>(Transform::translate({0, 5, 0}) * Transform::scale({1, 3, 1})),
+        Material{.emission = emission});
+    Scene can = scene_with_floor(floor_material);
+    can.add_object(
+        std::make_unique<Cylinder>(Transform::translate({0, 4, 0}) * Transform::scale({1, 2, 1})),
+        Material{.emission = emission});
+    for (const PathStrategy strategy : every_strategy) {
+        const PathIntegrator integrator(5, strategy);
+        check_mean(estimate(integrator, ball, from_above), floor_albedo * emission * (1.0 / 17.0));
+        check_mean(estimate(integrator, can, from_above), floor_albedo * emission * 0.2);
+    }
+}
+
+TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself")
+{
+    // A quarter of each wall of the closed room is a mirror. A bounce brings back 1/4 of
+    // the light as a mirror does and 3/4 * albedo of it by scattering, so each bounce
+    // adds 1/4 + 3/4 * albedo times what the last one added. A wall that scatters the
+    // path can aim at the lamps, which are the walls. A wall that mirrors it cannot, and
+    // then the light of the wall that the path meets next counts there.
+    const Color emission{1.0, 2.0, 0.5};
+    const Color albedo{0.6, 0.4, 0.2};
+    const Scene room = closed_room(
+        Material{.color = albedo, .diffuse = 1.0, .reflectivity = 0.25, .emission = emission});
+    for (const int bounces : {1, 2, 5}) {
+        const auto sum = [&](double scattered) {
+            return geometric_sum(0.25 + 0.75 * scattered, bounces);
+        };
+        const Color expected{emission.r * sum(albedo.r), emission.g * sum(albedo.g),
+                             emission.b * sum(albedo.b)};
+        for (const PathStrategy strategy : by_chance) {
+            check_mean(estimate(PathIntegrator{bounces, strategy}, room, forward), expected);
+        }
+        if (bounces == 1) {
+            check_mean(estimate(PathIntegrator{1, PathStrategy::lights}, room, forward), expected);
+        }
+    }
+
+    // After more bounces, a room whose walls are dark and a quarter mirror, with a ball
+    // for a lamp that hangs clear of them. The lamp counts where a wall aims at it, and
+    // where a path runs into it from the viewer or from a mirror. No formula says how
+    // bright the wall is, but the two ways to find the lamp must agree on it.
+    Scene hung = closed_room(Material{.color = albedo, .diffuse = 1.0, .reflectivity = 0.25});
+    hung.add_object(std::make_unique<Sphere>(Vec3{0.3, 0.2, 0.1}, 0.2),
+                    Material{.emission = {20.0, 20.0, 20.0}});
+    const Estimate found = estimate(PathIntegrator{5, PathStrategy::cosine}, hung, forward);
+    const Estimate aimed = estimate(PathIntegrator{5, PathStrategy::lights}, hung, forward);
+    CHECK(found.mean.r > 0.5);
+    check_same_mean(found, aimed);
+
+    // A lamp inside a ball of glass that neither bends nor reflects light looks as it
+    // does without the glass. A shadow ray stops at glass, so aiming at this lamp brings
+    // nothing, and all of its light comes with the paths that go through the glass.
+    Scene scene = scene_with_floor(floor_material);
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 5, 0}, 0.5),
+                     Material{.emission = {100, 200, 400}});
+    scene.add_object(std::make_unique<Sphere>(Vec3{0, 5, 0}, 1.0),
+                     Material{.transparency = 1.0, .ior = 1.0});
+    for (const PathStrategy strategy : every_strategy) {
+        check_mean(estimate(PathIntegrator{5, strategy}, scene, from_above),
+                   floor_albedo * Color{1.0, 2.0, 4.0});
+    }
+}
+
+TEST_CASE("path: a lamp that no path can aim at is found by chance")
+{
+    const PlainSquare plain{Transform{}};
+    const std::optional<Hit> hit = plain.intersect({{0, 0, 1}, {0, 0, -1}}, 0.0, 2.0);
+    REQUIRE(hit.has_value());
+    CHECK(!plain.can_be_sampled());
+    CHECK(!plain.sample_surface(0.5, 0.5).has_value());
+    CHECK(plain.sample_density(*hit) == 0.0);
+    CHECK(Quad{Transform{}}.can_be_sampled());
+
+    // The square lamp over the floor again, as a shape that cannot say where its surface
+    // is. It lights the floor as much, whatever the strategy.
+    const double share = 4.0 / std::numbers::pi * std::atan(std::sqrt(0.5)) * std::sqrt(0.5);
+    const double quarter_pi = 0.25 * std::numbers::pi;
+    const Color emission{3.0, 2.0, 1.0};
+    for (const PathStrategy strategy : every_strategy) {
+        const PathIntegrator integrator(5, strategy);
+        Scene scene = scene_with_floor(floor_material);
+        scene.add_object(std::make_unique<PlainSquare>(Transform::translate({0, 1, 0}) *
+                                                       Transform::rotate_x(90)),
+                         Material{.emission = emission});
+        check_mean(estimate(integrator, scene, from_the_side), floor_albedo * emission * share);
+
+        // Nor is it one of the lamps that a path chooses from. Here it is turned over,
+        // and a point light under it makes a white floor 1 bright. Every path looks for
+        // the point light, so all of them bring the same.
+        Scene other = scene_with_floor(Material{.diffuse = 1.0});
+        other.add_object(std::make_unique<PlainSquare>(Transform::translate({0, 1, 0}) *
+                                                       Transform::rotate_x(-90)),
+                         Material{.emission = emission});
+        other.point_lights.push_back({{0, 0.5, 0}, {quarter_pi, quarter_pi, quarter_pi}});
+        const Estimate seen = estimate(integrator, other, from_the_side, 200);
+        check_mean(seen, {1.0, 1.0, 1.0});
+        CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
+    }
+}
+
+TEST_CASE("path: a lamp with a picture or with holes is as bright however a path finds it")
+{
+    // A lamp of each shape with a pattern of two colours and with holes, tilted and
+    // stretched, to one side over the floor. No formula says how bright the floor is,
+    // but the paths that run into the lamp and those that aim at it must agree on it.
+    const Color orange{1.0, 0.2, 0.1};
+    const Color blue{0.1, 0.3, 1.0};
+    const Material lamp{
+        .emission = {6.0, 6.0, 6.0},
+        .texture = std::make_shared<CheckerTexture>(orange, blue, 3, 2),
+        .alpha_map = std::make_shared<CheckerTexture>(Color{0.3, 0, 0}, Color{1, 1, 1}, 2, 3)};
+    const Transform placement = Transform::translate({0.3, 1.5, -0.2}) * Transform::rotate_z(25) *
+                                Transform::rotate_x(70) * Transform::scale({0.9, 0.5, 0.7});
+    const auto agree_on = [&](std::unique_ptr<Shape> shape) {
+        Scene scene = scene_with_floor(floor_material);
+        scene.add_object(std::move(shape), lamp);
+        const Estimate found =
+            estimate(PathIntegrator{5, PathStrategy::cosine}, scene, from_the_side);
+        const Estimate aimed =
+            estimate(PathIntegrator{5, PathStrategy::lights}, scene, from_the_side);
+        CHECK(found.mean.r > 0.05);
+        check_same_mean(found, aimed);
+    };
+    agree_on(std::make_unique<Quad>(placement));
+    agree_on(std::make_unique<Sphere>(placement));
+    agree_on(std::make_unique<Cylinder>(placement));
 }
 
 TEST_CASE("path: the random numbers decide the path")
@@ -444,8 +832,9 @@ TEST_CASE("path: each strategy has a name")
 {
     CHECK(parse_path_strategy("uniform") == PathStrategy::uniform);
     CHECK(parse_path_strategy("cosine") == PathStrategy::cosine);
+    CHECK(parse_path_strategy("lights") == PathStrategy::lights);
     CHECK_THROWS_AS(parse_path_strategy("Cosine"), std::invalid_argument);
-    CHECK(path_strategy_names().size() == 2);
+    CHECK(path_strategy_names().size() == 3);
     for (const std::string_view name : path_strategy_names()) {
         static_cast<void>(parse_path_strategy(name));
     }

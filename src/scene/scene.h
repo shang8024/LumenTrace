@@ -63,7 +63,10 @@ struct Material {
     void apply_normal_map(Hit& hit) const;
 };
 
-// Light from a single point, the same in every direction and at every distance.
+// Light from a single point, the same in every direction. In the Phong model
+// (direct_lighting) it is as bright at every distance. The path tracer takes the
+// intensity to be the power for each unit of solid angle, and a surface gets it divided
+// by the square of the distance.
 struct PointLight {
     Vec3 position;
     Color intensity{1.0, 1.0, 1.0};

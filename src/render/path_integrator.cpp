@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
@@ -14,7 +15,7 @@ namespace lt {
 namespace {
 
 // In the order of PathStrategy.
-constexpr std::array<std::string_view, 2> strategy_names{"uniform", "cosine"};
+constexpr std::array<std::string_view, 3> strategy_names{"uniform", "cosine", "lights"};
 
 // How many bounces a path makes before chance may end it.
 constexpr int sure_bounces = 3;
@@ -100,6 +101,96 @@ private:
     double highlight_chance_;  // That sample() chooses a direction for the highlight.
 };
 
+bool is_black(Color color)
+{
+    return color.r == 0.0 && color.g == 0.0 && color.b == 0.0;
+}
+
+// Whether a path can aim at an object: it gives off light, and its shape can say where
+// its surface is.
+bool is_lamp(const SceneObject& object)
+{
+    return object.material.is_emissive() && object.shape->can_be_sampled();
+}
+
+// One point of a lamp's surface, which chance picks, as a point light for a place in the
+// scene. The patch of surface that the point stands for has an area of 1 / density. It
+// shines less to the side than straight out, by the cosine of the angle to its normal,
+// and where the lamp has holes only its share of the surface is there. Empty if the point
+// shows the place its back.
+std::optional<PointLight> point_of_lamp(const SceneObject& lamp, Vec3 seen_from, Sampler& sampler)
+{
+    const double u = sampler.uniform();
+    const double v = sampler.uniform();
+    const SurfacePoint sample = *lamp.shape->sample_surface(u, v);
+    const Vec3 outward = seen_from - sample.point;
+    const double cosine = dot(sample.normal, outward) / length(outward);
+    if (!(cosine > 0.0)) {
+        return std::nullopt;
+    }
+
+    // The light is in front of the lamp's own surface, which would be in its way.
+    const Material& material = lamp.material;
+    return PointLight{spawn_ray(sample.point, sample.normal, outward).origin,
+                      material.emission_at(sample.uv) *
+                          (material.alpha_at(sample.uv) * cosine / sample.density)};
+}
+
+// What a point light sends to the viewer by way of a surface: its intensity over the
+// square of its distance, times what the surface returns of it, if nothing is in the way.
+Color lit_by(const PointLight& light, const Scene& scene, const Hit& hit,
+             const Scattering& surface)
+{
+    const Vec3 offset = light.position - hit.point;
+    const double distance_squared = dot(offset, offset);
+    if (!(distance_squared > 0.0)) {
+        return {};
+    }
+    const Vec3 to_light = offset * (1.0 / std::sqrt(distance_squared));
+    const Color response = surface.response(to_light);
+    if (is_black(response) || is_black(light.intensity)) {
+        return {};
+    }
+
+    // The shadow ray ends at the light, and does not go on to an object behind it.
+    const Vec3 start = spawn_ray(hit.point, hit.geometric_normal, to_light).origin;
+    const Vec3 path = light.position - start;
+    const double visibility = scene.visibility({start, normalized(path)}, 0.0, length(path));
+    return light.intensity * response * (visibility / distance_squared);
+}
+
+// The light of one lamp, by way of a surface. Chance picks the lamp among the point
+// lights and, with objects_too, the objects that are lamps. It stands for all of them, so
+// its light counts as many times as there are lamps to pick from.
+Color lit_by_one_lamp(const Scene& scene, const Hit& hit, const Scattering& surface,
+                      bool objects_too, Sampler& sampler)
+{
+    const std::size_t points = scene.point_lights.size();
+    std::size_t lamps = points;
+    if (objects_too) {
+        lamps += static_cast<std::size_t>(
+            std::count_if(scene.objects.begin(), scene.objects.end(), is_lamp));
+    }
+    if (lamps == 0) {
+        return {};
+    }
+
+    const double count = static_cast<double>(lamps);
+    std::size_t chosen =
+        std::min(lamps - 1, static_cast<std::size_t>(sampler.uniform() * count));
+    if (chosen < points) {
+        return lit_by(scene.point_lights[chosen], scene, hit, surface) * count;
+    }
+    chosen -= points;
+    for (const SceneObject& object : scene.objects) {
+        if (is_lamp(object) && chosen-- == 0) {
+            const std::optional<PointLight> light = point_of_lamp(object, hit.point, sampler);
+            return light ? lit_by(*light, scene, hit, surface) * count : Color{};
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 std::span<const std::string_view> path_strategy_names()
@@ -131,6 +222,10 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
     Ray ray = camera_ray;
     double t_min = 0.0;
     int bounces = 0;
+
+    // Whether the surface that the path comes from has aimed at the objects that are
+    // lamps. Their light is counted there, and not again when the path runs into one.
+    bool lamps_counted = false;
     for (;;) {
         const std::optional<Hit> hit = scene.closest_hit(ray, t_min, infinity);
         if (!hit) {
@@ -150,7 +245,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
         if (material.transparency > 0.0 && !hit->front_face) {
             share = share * beer_transmittance(material.color, hit->t);
         }
-        if (hit->front_face) {
+        if (hit->front_face && !(lamps_counted && hit->shape->can_be_sampled())) {
             total += share * material.emission_at(hit->uv);
         }
         if (bounces == max_depth_) {
@@ -185,11 +280,22 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
                 refracted
                     ? clamp_to_hemisphere(*refracted, -geometric_normal)
                     : clamp_to_hemisphere(reflect(ray.direction, normal), geometric_normal);
+
+            // A mirror or glass sends light on in one direction only, so it cannot aim.
+            lamps_counted = false;
         } else {
-            // The path follows a single direction to stand for all of them. What it finds
-            // there counts the more the less likely that direction was: it is divided by
-            // the density of the directions around it.
             const Scattering surface(*hit, -ray.direction);
+
+            // No path runs into a point light, so the surface looks for those whatever
+            // the strategy. With PathStrategy::lights it looks for the objects that are
+            // lamps too.
+            const bool aim_at_objects = strategy_ == PathStrategy::lights;
+            total += share * lit_by_one_lamp(scene, *hit, surface, aim_at_objects, sampler);
+            lamps_counted = aim_at_objects;
+
+            // The path goes on in a single direction to stand for all of them. What it
+            // finds there counts the more the less likely that direction was: it is
+            // divided by the density of the directions around it.
             double density = 0.5 / pi;  // All over the hemisphere.
             if (strategy_ == PathStrategy::uniform) {
                 const double x = sampler.uniform();
@@ -205,8 +311,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
             // Nothing comes back from a black surface. Nor from a direction that a normal
             // map has put behind the surface: that light is lost.
             const Color response = surface.response(direction);
-            const bool black = response.r == 0.0 && response.g == 0.0 && response.b == 0.0;
-            if (black || !(density > 0.0)) {
+            if (is_black(response) || !(density > 0.0)) {
                 return total;
             }
             share = share * response * (1.0 / density);

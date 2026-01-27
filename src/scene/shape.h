@@ -9,6 +9,7 @@
 namespace lt {
 
 struct Material;
+class Shape;
 
 // Where a ray meets a surface, in world space.
 struct Hit {
@@ -31,6 +32,9 @@ struct Hit {
 
     // Set by Scene::closest_hit. A shape leaves it empty.
     const Material* material = nullptr;
+
+    // The shape that the hit is on.
+    const Shape* shape = nullptr;
 
     // The normals as they are on the side that the ray arrives from.
     Vec3 facing_geometric_normal() const
@@ -80,6 +84,9 @@ public:
     // space, and all of the surface is covered. Empty for a shape that cannot be sampled,
     // and so cannot be a light.
     std::optional<SurfacePoint> sample_surface(double u, double v) const;
+
+    // Whether sample_surface gives points.
+    bool can_be_sampled() const { return local_area() > 0.0; }
 
     // SurfacePoint::density at a hit on this shape: how close together the points of
     // sample_surface are there. 0 for a shape that cannot be sampled.
