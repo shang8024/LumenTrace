@@ -225,7 +225,7 @@ TEST_CASE("cli: the strategy is one of four")
           "unknown strategy 'best'; choose one of: uniform, cosine, lights, mis");
 }
 
-TEST_CASE("cli: the sampler is one of three")
+TEST_CASE("cli: the sampler is one of four")
 {
     const auto sampler = [](std::string_view name) {
         return parse({"--scene", "sphere.json", "--output", "a.png", "--sampler", name})
@@ -234,8 +234,9 @@ TEST_CASE("cli: the sampler is one of three")
     CHECK(sampler("grid") == SamplePattern::grid);
     CHECK(sampler("jittered") == SamplePattern::jittered);
     CHECK(sampler("random") == SamplePattern::random);
+    CHECK(sampler("sobol") == SamplePattern::sobol);
     CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--sampler", "best"}) ==
-          "unknown sampler 'best'; choose one of: grid, jittered, random");
+          "unknown sampler 'best'; choose one of: grid, jittered, random, sobol");
 }
 
 TEST_CASE("cli: the seed must be a whole number that is not negative")

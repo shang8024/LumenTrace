@@ -57,7 +57,7 @@ lumentrace --scene scenes/primitives.json --integrator normals --width 640 --hei
 | `--size N` | Sets the width and the height together |
 | `--pixel-samples N` | Anti-aliasing: how many rays go through each pixel, a square number from 1 to 65536. More give smoother edges and take longer. With `path`, each ray is one path, and more give less noise. The default is 1, which is no anti-aliasing |
 | `--light-samples N` | Soft shadows: how many rays go to each area light, a square number from 1 to 65536. More give smoother shadows and take longer. The default is 16. `path` does not use it |
-| `--sampler NAME` | Where these rays go: `grid` spaces them evenly, `jittered` (default) puts one at a random place in each cell of a grid, and `random` puts them anywhere |
+| `--sampler NAME` | Where these rays go: `grid` spaces them evenly, `jittered` (default) puts one at a random place in each cell of a grid, and `random` puts them anywhere. `sobol` takes the points of a scrambled Sobol sequence, also for all that decides a path, which gives `path` less noise |
 | `--seed N` | Chooses other random numbers. The same seed always gives the same image. The default is 0 |
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
@@ -124,6 +124,17 @@ them: each way counts the more, the likelier it was to find the lamp in
 that direction. This is multiple importance sampling with the power
 heuristic. No place in the picture then does much worse than with the
 better of the two ways alone, however badly the other one does there.
+
+Random numbers decide a path: which point of a lamp a surface aims at, and
+which way the path goes on. When each path of a pixel draws them alone,
+some of the paths aim at nearly the same point and none at another part of
+the lamp. With `--sampler sobol` the paths of a pixel share them out. What
+each path needs at one step comes from one Sobol sequence, whose points are
+spread evenly however many are taken, and each step has a sequence of its
+own. Each sequence is put in a random order and scrambled anew for each
+pixel (Owen scrambling, with the hash of Burley's "Practical Hash-based
+Owen Scrambling"). So one path alone is as random as before and the picture
+is the same in the end, with less noise for as many paths.
 
 The first command above makes the picture at the top of this page.
 [Pictures](#pictures) has more.
@@ -317,6 +328,13 @@ A unit test checks one function.
   costs against the better way must be a small part of the light itself:
   for a small lamp, for a large lamp in a narrow highlight, and for a lamp
   right over a surface.
+- The first points of the Sobol sequence are compared with the sequence
+  itself, and the scrambling with the values printed in the paper. However
+  the points are scrambled, each run of 16, 64 or 256 must have one point in
+  each cell of every grid of that many cells, and so must the samples of a
+  pixel and the samples that each of them takes of a lamp. Pixels whose
+  paths get their numbers this way must have the same mean as with random
+  numbers and be far less off.
 - Scene files with a mistake of each kind must be refused with the place
   of the mistake.
 - PNG files are written and read back for every value a byte can have, and

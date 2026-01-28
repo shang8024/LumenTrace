@@ -231,6 +231,64 @@ TEST_CASE("render: the samples are where they are asked to be")
     CHECK((keeper.numbers == std::vector<double>{0.25, 0.75, 0.25, 0.75}));
 }
 
+TEST_CASE("render: Sobol samples are spread evenly in a pixel and in what it samples")
+{
+    // One pixel fills the image plane. Each of its 16 rays is alone in its column, in its
+    // row and in its cell when the pixel is cut into 16 columns, 16 rows or 4 x 4 cells.
+    const RenderOptions one_pixel{
+        .width = 1, .height = 1, .samples_per_pixel = 16, .pattern = SamplePattern::sobol};
+    const PointKeeper keeper;
+    static_cast<void>(render(Scene{}, keeper, one_pixel));
+    REQUIRE(keeper.points.size() == 16);
+    std::vector<int> in_column(16, 0);
+    std::vector<int> in_row(16, 0);
+    std::vector<int> in_cell(16, 0);
+    for (const Vec3 point : keeper.points) {
+        const double across = (point.x + 1.0) * 0.5;
+        const double down = (1.0 - point.y) * 0.5;
+        REQUIRE(across >= 0.0 && across < 1.0 && down >= 0.0 && down < 1.0);
+        ++in_column[static_cast<std::size_t>(across * 16.0)];
+        ++in_row[static_cast<std::size_t>(down * 16.0)];
+        const auto cell_row = static_cast<std::size_t>(down * 4.0);
+        ++in_cell[cell_row * 4 + static_cast<std::size_t>(across * 4.0)];
+    }
+    CHECK(in_column == std::vector<int>(16, 1));
+    CHECK(in_row == std::vector<int>(16, 1));
+    CHECK(in_cell == std::vector<int>(16, 1));
+
+    // Each ray samples a square four times. The 64 samples are one in each 64th of the
+    // way across.
+    const NumberKeeper numbers;
+    static_cast<void>(render(Scene{}, numbers, one_pixel));
+    std::vector<double> across = numbers.numbers;
+    REQUIRE(across.size() == 64);
+    std::sort(across.begin(), across.end());
+    for (std::size_t i = 0; i < across.size(); ++i) {
+        CHECK(std::floor(across[i] * 64.0) == static_cast<double>(i));
+    }
+
+    // The same seed gives the same samples, and no two pixels have the same.
+    const RenderOptions many_pixels{
+        .width = 8, .height = 8, .samples_per_pixel = 4, .pattern = SamplePattern::sobol};
+    const PointKeeper once;
+    const PointKeeper again;
+    static_cast<void>(render(Scene{}, once, many_pixels));
+    static_cast<void>(render(Scene{}, again, many_pixels));
+    REQUIRE(once.points.size() == 256);
+    std::vector<double> places;
+    for (std::size_t i = 0; i < once.points.size(); ++i) {
+        CHECK(test::nearly_equal(once.points[i], again.points.at(i), 0.0));
+        if (i % 4 == 0) {
+            const double place = (once.points[i].x + 1.0) * 4.0;
+            places.push_back(place - std::floor(place));
+        }
+    }
+    std::sort(places.begin(), places.end());
+    for (std::size_t i = 1; i < places.size(); ++i) {
+        CHECK(places[i] - places[i - 1] > 1e-9);
+    }
+}
+
 TEST_CASE("depth of field: the rays of a pixel come from all over the lens")
 {
     Scene scene;

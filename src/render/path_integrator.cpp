@@ -68,10 +68,11 @@ public:
     Vec3 sample(Sampler& sampler) const
     {
         const bool highlight = highlight_chance_ > 0.0 && sampler.uniform() < highlight_chance_;
-        const double x = sampler.uniform();
-        const double y = sampler.uniform();
-        return highlight ? rotate_z_to(mirrored_, unit_square_to_lobe(x, y, shininess_))
-                         : rotate_z_to(shading_normal_, unit_square_to_cosine_hemisphere(x, y));
+        const Vec2 point = sampler.unit_square_point();
+        return highlight
+                   ? rotate_z_to(mirrored_, unit_square_to_lobe(point.x, point.y, shininess_))
+                   : rotate_z_to(shading_normal_,
+                                 unit_square_to_cosine_hemisphere(point.x, point.y));
     }
 
     // How likely sample() is to give a direction, for each unit of solid angle.
@@ -139,9 +140,8 @@ struct SeenLamp {
 // the point shows the place its back.
 std::optional<SeenLamp> point_of_lamp(const SceneObject& lamp, Vec3 seen_from, Sampler& sampler)
 {
-    const double u = sampler.uniform();
-    const double v = sampler.uniform();
-    const SurfacePoint sample = *lamp.shape->sample_surface(u, v);
+    const Vec2 place = sampler.unit_square_point();
+    const SurfacePoint sample = *lamp.shape->sample_surface(place.x, place.y);
     const Vec3 outward = seen_from - sample.point;
     const double cosine = dot(sample.normal, outward) / length(outward);
     if (!(cosine > 0.0)) {
@@ -359,9 +359,9 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
             // divided by the density of the directions around it.
             double density = 0.5 / pi;  // All over the hemisphere.
             if (strategy_ == PathStrategy::uniform) {
-                const double x = sampler.uniform();
-                const double y = sampler.uniform();
-                direction = rotate_z_to(surface.normal(), unit_square_to_hemisphere(x, y));
+                const Vec2 point = sampler.unit_square_point();
+                direction = rotate_z_to(surface.normal(),
+                                        unit_square_to_hemisphere(point.x, point.y));
             } else {
                 // For a surface without a highlight the density is cos / pi, and only the
                 // albedo is left.

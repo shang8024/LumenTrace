@@ -2,6 +2,7 @@
 
 #include "core/vec.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -34,6 +35,8 @@ enum class SamplePattern {
     grid,      // One at the centre of each cell of a grid.
     jittered,  // One at a random place in each cell of a grid. A single one is at the centre.
     random,    // Each at a random place in the square.
+    sobol,     // The points of a Sobol sequence, which are spread evenly however many there
+               // are, in a random order and scrambled.
 };
 
 // The names parse_sample_pattern accepts, in the order of the patterns.
@@ -41,6 +44,28 @@ std::span<const std::string_view> sample_pattern_names();
 
 // Throws std::invalid_argument for a name that is not in sample_pattern_names().
 SamplePattern parse_sample_pattern(std::string_view name);
+
+// The point with a given index in Sobol's sequence in two dimensions. Halve the sides of
+// the unit square, each as often as you like, until there are 2^m cells: the first 2^m
+// points lie one in each cell, and so do the next 2^m, and so on. The first coordinate
+// alone is the index with its bits in reverse order, read as a binary fraction.
+Vec2 sobol_point(std::uint32_t index);
+
+// Owen scrambling of a number from 0 to 1, given as a 32-bit binary fraction: 0x80000000
+// is 1/2. It swaps the two halves of the range or leaves them, then the two halves of
+// each half, and so on down to the smallest steps. The seed decides which. Numbers that
+// share a half, a quarter or any such part still share one afterward, so points that
+// were spread evenly stay so, and yet each can end up anywhere. It is the hash of Laine
+// and Karras between two bit reversals: Burley, "Practical Hash-based Owen Scrambling",
+// Journal of Computer Graphics Techniques 9(4), 2020.
+std::uint32_t owen_scramble(std::uint32_t fraction, std::uint32_t seed);
+
+// The point with a given index in a Sobol sequence that a seed has changed. The points
+// come in another order: the indices are scrambled as the coordinates are, so that each
+// run of 2^m points that starts at a multiple of 2^m still has one in each cell. And
+// each coordinate is scrambled. Another seed gives points that have nothing to do with
+// these.
+Vec2 scrambled_sobol_point(std::uint32_t index, std::uint64_t seed);
 
 // How many samples lie along a side of a square grid of so many samples: 4 for 16.
 // It is 0 if their number is not a square.
@@ -70,16 +95,42 @@ Vec3 unit_square_to_lobe(double x, double y, double exponent);
 // Chooses where samples are.
 class Sampler {
 public:
-    Sampler(SamplePattern pattern, std::uint64_t seed) : pattern_(pattern), rng_(seed) {}
+    Sampler(SamplePattern pattern, std::uint64_t seed)
+        : pattern_(pattern), rng_(seed), sobol_seed_(mix_bits(seed + 1))
+    {
+    }
 
-    // A number from 0 to 1, but not 1, that chance alone decides: the pattern has no say.
-    // For what cannot be laid out ahead, such as the bounces of a path.
-    double uniform() { return rng_.uniform(); }
+    // A number from 0 to 1, but not 1, for what cannot be laid out ahead, such as the
+    // bounces of a path. Under most patterns chance alone decides it. Under
+    // SamplePattern::sobol the samples of a square get the numbers of one sequence when
+    // each asks at the same step of its work, so their numbers are spread evenly.
+    double uniform()
+    {
+        return pattern_ == SamplePattern::sobol ? next_sobol_number() : rng_.uniform();
+    }
+
+    // The same for a point of the unit square.
+    Vec2 unit_square_point()
+    {
+        if (pattern_ == SamplePattern::sobol) {
+            return next_sobol_point();
+        }
+        const double x = rng_.uniform();
+        const double y = rng_.uniform();
+        return {x, y};
+    }
 
     // Call visit(x, y) for each of side * side points of the unit square.
     template <typename Visit>
     void sample_unit_square(int side, Visit visit)
     {
+        if (pattern_ == SamplePattern::sobol) {
+            for_each_sobol_sample(side * side, [&] {
+                const Vec2 point = next_sobol_point();
+                visit(point.x, point.y);
+            });
+            return;
+        }
         for (int row = 0; row < side; ++row) {
             for (int column = 0; column < side; ++column) {
                 const double x = place(column, side);
@@ -94,6 +145,15 @@ public:
     template <typename Visit>
     void sample_two_unit_squares(int side, Visit visit)
     {
+        if (pattern_ == SamplePattern::sobol) {
+            for_each_sobol_sample(side * side, [&] {
+                const Vec2 first = next_sobol_point();
+                const Vec2 second = next_sobol_point();
+                visit(first.x, first.y, second.x, second.y);
+            });
+            return;
+        }
+
         // The cell of the second square that goes with each cell of the first.
         std::vector<int> cells(static_cast<std::size_t>(side * side));
         std::iota(cells.begin(), cells.end(), 0);
@@ -124,8 +184,41 @@ private:
     // Put numbers in a random order, each order equally likely.
     void shuffle(std::vector<int>& numbers);
 
+    // Under SamplePattern::sobol each sample has an index, and whatever it asks for comes
+    // from a sequence of its own: the first thing from one sequence, the next from
+    // another. A sample gets the point with its index in each. So what all the samples
+    // ask for first is spread evenly, and so is what they ask for next. A number is the
+    // first coordinate of a point.
+    double next_sobol_number();
+    Vec2 next_sobol_point();
+
+    // Calls visit() for each of count samples in turn. What it takes from this sampler
+    // meanwhile belongs to that sample.
+    template <typename Visit>
+    void for_each_sobol_sample(int count, Visit visit)
+    {
+        // A sample can have samples of its own, such as a ray through a pixel that looks
+        // at many points of a lamp. Each such sample of the square outside takes the next
+        // count points, so that all of them together are spread evenly too.
+        const auto points = static_cast<std::uint32_t>(count);
+        const std::uint32_t outside = sobol_index_;
+        const std::uint32_t first = sobol_sequence_;
+        std::uint32_t last = first;
+        for (std::uint32_t i = 0; i < points; ++i) {
+            sobol_index_ = outside * points + i;
+            sobol_sequence_ = first;
+            visit();
+            last = std::max(last, sobol_sequence_);
+        }
+        sobol_index_ = outside;
+        sobol_sequence_ = last;
+    }
+
     SamplePattern pattern_;
     Rng rng_;
+    std::uint64_t sobol_seed_;
+    std::uint32_t sobol_index_ = 0;     // Of the sample that is at work.
+    std::uint32_t sobol_sequence_ = 0;  // The sequence that it takes its next point from.
 };
 
 }  // namespace lt

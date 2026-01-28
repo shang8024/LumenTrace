@@ -61,6 +61,62 @@ int empty_cells(const std::vector<Vec3>& points, int side)
     return static_cast<int>(std::count(count.begin(), count.end(), 0));
 }
 
+// Whether the points lie one in each cell of every grid that has as many cells as there
+// are points, with a power of two of columns and of rows: 16 points in 1 * 16, 2 * 8,
+// 4 * 4, 8 * 2 and 16 * 1 cells.
+bool one_in_each_cell(const std::vector<Vec3>& points)
+{
+    const std::size_t cells = points.size();
+    for (std::size_t columns = 1; columns <= cells; columns *= 2) {
+        const std::size_t rows = cells / columns;
+        std::vector<int> count(cells, 0);
+        for (const Vec3 point : points) {
+            REQUIRE(point.x >= 0.0 && point.x < 1.0 && point.y >= 0.0 && point.y < 1.0);
+            const auto column = static_cast<std::size_t>(point.x * static_cast<double>(columns));
+            const auto row = static_cast<std::size_t>(point.y * static_cast<double>(rows));
+            ++count[row * columns + column];
+        }
+        if (std::count(count.begin(), count.end(), 1) != static_cast<std::ptrdiff_t>(cells)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the numbers lie one in each of as many equal parts of the range from 0 to 1.
+bool one_in_each_part(std::vector<double> numbers)
+{
+    std::sort(numbers.begin(), numbers.end());
+    const auto parts = static_cast<double>(numbers.size());
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        if (std::floor(numbers[i] * parts) != static_cast<double>(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// So many points of a scrambled Sobol sequence, from a given index on.
+std::vector<Vec3> scrambled_points(std::uint32_t first, std::uint32_t count, std::uint64_t seed)
+{
+    std::vector<Vec3> points;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const Vec2 point = scrambled_sobol_point(first + i, seed);
+        points.push_back({point.x, point.y, 0.0});
+    }
+    return points;
+}
+
+// The bits of a number in reverse order.
+std::uint32_t reversed(std::uint32_t bits)
+{
+    std::uint32_t result = 0;
+    for (int i = 0; i < 32; ++i) {
+        result = (result << 1) | ((bits >> i) & 1u);
+    }
+    return result;
+}
+
 }  // namespace
 
 TEST_CASE("rng: the numbers are those of the reference program")
@@ -263,8 +319,9 @@ TEST_CASE("sampler: each pattern has a name")
     CHECK(parse_sample_pattern("grid") == SamplePattern::grid);
     CHECK(parse_sample_pattern("jittered") == SamplePattern::jittered);
     CHECK(parse_sample_pattern("random") == SamplePattern::random);
+    CHECK(parse_sample_pattern("sobol") == SamplePattern::sobol);
     CHECK_THROWS_AS(parse_sample_pattern("Random"), std::invalid_argument);
-    CHECK(sample_pattern_names().size() == 3);
+    CHECK(sample_pattern_names().size() == 4);
     for (const std::string_view name : sample_pattern_names()) {
         static_cast<void>(parse_sample_pattern(name));
     }
@@ -272,8 +329,9 @@ TEST_CASE("sampler: each pattern has a name")
 
 TEST_CASE("sampler: single numbers come by chance under every pattern")
 {
-    for (const SamplePattern pattern :
-         {SamplePattern::grid, SamplePattern::jittered, SamplePattern::random}) {
+    // Under the sobol pattern too, as long as no square is being sampled.
+    for (const SamplePattern pattern : {SamplePattern::grid, SamplePattern::jittered,
+                                        SamplePattern::random, SamplePattern::sobol}) {
         Sampler sampler(pattern, 1);
         Sampler same(pattern, 1);
         Sampler other(pattern, 2);
@@ -291,6 +349,264 @@ TEST_CASE("sampler: single numbers come by chance under every pattern")
         CHECK_NEAR(sum / 1000.0, 0.5, 0.04);
         CHECK(same_as_other == 0);
     }
+}
+
+TEST_CASE("sampler: a point of the unit square is two single numbers")
+{
+    for (const SamplePattern pattern :
+         {SamplePattern::grid, SamplePattern::jittered, SamplePattern::random}) {
+        Sampler points(pattern, 3);
+        Sampler numbers(pattern, 3);
+        for (int i = 0; i < 100; ++i) {
+            const Vec2 point = points.unit_square_point();
+            CHECK(point.x == numbers.uniform());
+            CHECK(point.y == numbers.uniform());
+        }
+    }
+}
+
+TEST_CASE("sobol: the first points are those of the sequence")
+{
+    // The first coordinate halves the gaps that are left. The second goes to the same
+    // places in another order.
+    const double expected[8][2] = {{0.0, 0.0},     {0.5, 0.5},     {0.25, 0.75},   {0.75, 0.25},
+                                   {0.125, 0.625}, {0.625, 0.125}, {0.375, 0.375}, {0.875, 0.875}};
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        const Vec2 point = sobol_point(i);
+        CHECK(point.x == expected[i][0]);
+        CHECK(point.y == expected[i][1]);
+    }
+
+    // The last point that an index of 32 bits can name.
+    const Vec2 last = sobol_point(0xffffffffu);
+    CHECK(last.x == 4294967295.0 / 4294967296.0);
+    CHECK(last.y >= 0.0);
+    CHECK(last.y < 1.0);
+}
+
+TEST_CASE("sobol: each run of a power of two points has one in each cell")
+{
+    for (const std::uint32_t count : {2u, 8u, 16u, 64u, 128u, 1024u}) {
+        for (const std::uint32_t run : {0u, 1u, 5u, 1000u}) {
+            std::vector<Vec3> points;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const Vec2 point = sobol_point(run * count + i);
+                points.push_back({point.x, point.y, 0.0});
+            }
+            CHECK(one_in_each_cell(points));
+        }
+    }
+}
+
+TEST_CASE("owen scramble: the values are those in the paper")
+{
+    // Table 1 of Burley's paper lists the hash of Laine and Karras for the seed
+    // 0x552553bc. owen_scramble is that hash between two bit reversals.
+    const auto hashed = [](std::uint32_t bits) {
+        return reversed(owen_scramble(reversed(bits), 0x552553bcu));
+    };
+    CHECK(hashed(0x00000000u) == 0x71b1c2acu);
+    CHECK(hashed(0x80000000u) == 0xf1b1c2acu);
+    CHECK(hashed(0x40000000u) == 0xb1b1c2acu);
+    CHECK(hashed(0xc0000000u) == 0x31b1c2acu);
+    CHECK(hashed(0x20000000u) == 0xd1b1c2acu);
+    CHECK(hashed(0x10000000u) == 0xc1b1c2acu);
+    CHECK(hashed(0xf0000000u) == 0x61b1c2acu);
+}
+
+TEST_CASE("owen scramble: numbers that share a part of the range still share one")
+{
+    // Cut the range into 2, 16 or 1024 equal parts. All numbers of one part go to one
+    // part, and no two parts go to the same.
+    for (const std::uint32_t seed : {1u, 2u, 0xdeadbeefu}) {
+        for (const int bits : {1, 4, 10}) {
+            const int shift = 32 - bits;
+            const std::uint32_t parts = 1u << bits;
+            std::vector<int> taken(parts, 0);
+            for (std::uint32_t part = 0; part < parts; ++part) {
+                const std::uint32_t low = part << shift;
+                const std::uint32_t high = low | (0xffffffffu >> bits);
+                const std::uint32_t middle = low | (0x9e3779b9u >> bits);
+                const std::uint32_t goes_to = owen_scramble(low, seed) >> shift;
+                CHECK(owen_scramble(high, seed) >> shift == goes_to);
+                CHECK(owen_scramble(middle, seed) >> shift == goes_to);
+                ++taken[goes_to];
+            }
+            CHECK(std::count(taken.begin(), taken.end(), 1) == static_cast<std::ptrdiff_t>(parts));
+        }
+    }
+
+    // No two numbers go to the same number.
+    std::vector<std::uint32_t> results;
+    for (std::uint32_t number = 0; number < 4096; ++number) {
+        results.push_back(owen_scramble(number * 0x00100000u, 7));
+    }
+    std::sort(results.begin(), results.end());
+    CHECK(std::adjacent_find(results.begin(), results.end()) == results.end());
+}
+
+TEST_CASE("owen scramble: a number can end up anywhere")
+{
+    // One number under 4096 seeds: 256 times in each sixteenth of the range, give or
+    // take 15.
+    for (const std::uint32_t number : {0u, 0x80000000u, 0x12345678u, 0xffffffffu}) {
+        std::vector<int> count(16, 0);
+        for (std::uint64_t i = 0; i < 4096; ++i) {
+            const auto seed = static_cast<std::uint32_t>(mix_bits(i + 1));
+            ++count[owen_scramble(number, seed) >> 28];
+        }
+        for (const int times : count) {
+            CHECK(times > 190);
+            CHECK(times < 322);
+        }
+    }
+}
+
+TEST_CASE("sobol: scrambled points are still one in each cell")
+{
+    for (std::uint64_t seed = 0; seed < 20; ++seed) {
+        for (const std::uint32_t count : {4u, 16u, 32u, 256u}) {
+            // The first points, and a later run of as many.
+            CHECK(one_in_each_cell(scrambled_points(0, count, seed)));
+            CHECK(one_in_each_cell(scrambled_points(3 * count, count, seed)));
+        }
+    }
+
+    // 1024 scrambled points leave no cell of 32 * 32 empty, where random ones leave 377.
+    CHECK(empty_cells(scrambled_points(0, 1024, 5), 32) == 0);
+}
+
+TEST_CASE("sobol: a seed gives its own points in its own order")
+{
+    const std::vector<Vec3> points = scrambled_points(0, 16, 1);
+    const std::vector<Vec3> same = scrambled_points(0, 16, 1);
+    const std::vector<Vec3> other = scrambled_points(0, 16, 2);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        CHECK(nearly_equal(points[i], same[i], 0.0));
+        CHECK(!nearly_equal(points[i], other[i], 1e-6));
+    }
+
+    // The first point is anywhere, each place as likely: over 4000 seeds its coordinates
+    // have a mean of 1/2, give or take 0.005, and say nothing about each other. And it
+    // is in the left half 2000 times, give or take 32.
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    double products = 0.0;
+    int left = 0;
+    for (std::uint64_t seed = 0; seed < 4000; ++seed) {
+        const Vec2 point = scrambled_sobol_point(0, seed);
+        sum_x += point.x;
+        sum_y += point.y;
+        products += (point.x - 0.5) * (point.y - 0.5);
+        left += point.x < 0.5 ? 1 : 0;
+    }
+    CHECK_NEAR(sum_x / 4000.0, 0.5, 0.02);
+    CHECK_NEAR(sum_y / 4000.0, 0.5, 0.02);
+    CHECK_NEAR(products / 4000.0, 0.0, 0.006);
+    CHECK(left > 1870);
+    CHECK(left < 2130);
+
+    // The order: which of the first 16 points is in the lowest sixteenth of the first
+    // coordinate differs from seed to seed. Over 1600 seeds it is each index 100 times,
+    // give or take 10.
+    std::vector<int> lowest(16, 0);
+    for (std::uint64_t seed = 0; seed < 1600; ++seed) {
+        for (std::uint32_t i = 0; i < 16; ++i) {
+            if (scrambled_sobol_point(i, seed).x < 1.0 / 16.0) {
+                ++lowest[i];
+            }
+        }
+    }
+    for (const int times : lowest) {
+        CHECK(times > 60);
+        CHECK(times < 140);
+    }
+}
+
+TEST_CASE("sampler: Sobol samples of a square are one in each cell")
+{
+    for (const std::uint64_t seed : {1u, 2u, 3u}) {
+        CHECK(one_in_each_cell(sample_points(SamplePattern::sobol, 4, seed)));
+        CHECK(one_in_each_cell(sample_points(SamplePattern::sobol, 16, seed)));
+    }
+
+    // Any number of samples will do, and a single one is anywhere.
+    CHECK(sample_points(SamplePattern::sobol, 3).size() == 9);
+    CHECK(!nearly_equal(sample_points(SamplePattern::sobol, 1, 1).at(0), {0.5, 0.5, 0}, 1e-3));
+    CHECK(!nearly_equal(sample_points(SamplePattern::sobol, 4, 1).at(0),
+                        sample_points(SamplePattern::sobol, 4, 2).at(0), 1e-6));
+
+    // Of two squares, each has one in each cell, and the samples that go together have
+    // nothing to do with each other.
+    const PointPairs pairs = sample_pairs(SamplePattern::sobol, 32);
+    CHECK(one_in_each_cell(pairs.first));
+    CHECK(one_in_each_cell(pairs.second));
+    double products = 0.0;
+    for (std::size_t i = 0; i < pairs.first.size(); ++i) {
+        products += (pairs.first[i].x - 0.5) * (pairs.second[i].x - 0.5);
+    }
+    CHECK_NEAR(products / 1024.0, 0.0, 0.011);
+}
+
+TEST_CASE("sampler: what Sobol samples ask for at the same step is spread evenly")
+{
+    // Each of 64 samples asks for a number, then for a point, then for a number again.
+    Sampler sampler(SamplePattern::sobol, 5);
+    std::vector<double> first;
+    std::vector<Vec3> points;
+    std::vector<double> last;
+    sampler.sample_unit_square(8, [&](double, double) {
+        first.push_back(sampler.uniform());
+        const Vec2 point = sampler.unit_square_point();
+        points.push_back({point.x, point.y, 0.0});
+        last.push_back(sampler.uniform());
+    });
+    REQUIRE(first.size() == 64);
+    CHECK(one_in_each_part(first));
+    CHECK(one_in_each_cell(points));
+    CHECK(one_in_each_part(last));
+
+    // What one sample gets at one step says nothing about what it gets at another: over
+    // 1024 samples, the product of two such numbers, each less 1/2, has a mean of 0,
+    // give or take 0.0026.
+    Sampler many(SamplePattern::sobol, 6);
+    double products = 0.0;
+    many.sample_unit_square(32, [&](double, double) {
+        const double one = many.uniform();
+        const double other = many.uniform();
+        products += (one - 0.5) * (other - 0.5);
+    });
+    CHECK_NEAR(products / 1024.0, 0.0, 0.011);
+}
+
+TEST_CASE("sampler: Sobol samples of a sample are fresh points each time")
+{
+    // Each of 4 samples of a square samples a square of its own with 16 points, as the
+    // rays through a pixel do with a lamp. Each gets 16 points with one in each cell, and
+    // the 64 points together have one in each cell too.
+    Sampler sampler(SamplePattern::sobol, 7);
+    std::vector<Vec3> all;
+    std::vector<double> after;
+    sampler.sample_unit_square(2, [&](double, double) {
+        std::vector<Vec3> own;
+        std::vector<double> inside;
+        sampler.sample_unit_square(4, [&](double x, double y) {
+            own.push_back({x, y, 0.0});
+            inside.push_back(sampler.uniform());
+        });
+        CHECK(own.size() == 16);
+        CHECK(one_in_each_cell(own));
+        CHECK(one_in_each_part(inside));
+        all.insert(all.end(), own.begin(), own.end());
+
+        // What the sample asks for next has not been given to its own samples.
+        const double next = sampler.uniform();
+        CHECK(std::find(inside.begin(), inside.end(), next) == inside.end());
+        after.push_back(next);
+    });
+    CHECK(all.size() == 64);
+    CHECK(one_in_each_cell(all));
+    CHECK(one_in_each_part(after));
 }
 
 TEST_CASE("hemisphere: the first number is the height and the second goes around")

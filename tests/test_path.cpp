@@ -29,25 +29,59 @@ struct Estimate {
     int paths = 0;
 };
 
+// Adds up colours for their mean and their deviation.
+class Tally {
+public:
+    void add(Color seen)
+    {
+        REQUIRE(is_finite(seen) && seen.r >= 0.0 && seen.g >= 0.0 && seen.b >= 0.0);
+        sum_ += seen;
+        sum_of_squares_ += seen * seen;
+        ++count_;
+    }
+
+    Estimate result() const
+    {
+        const Color mean = sum_ * (1.0 / count_);
+        const Color variance = sum_of_squares_ * (1.0 / count_) - mean * mean;
+        const auto root = [](double value) { return std::sqrt(std::max(0.0, value)); };
+        return {mean, {root(variance.r), root(variance.g), root(variance.b)}, count_};
+    }
+
+private:
+    Color sum_;
+    Color sum_of_squares_;
+    int count_ = 0;
+};
+
 // Each path has random numbers of its own, and the seed is fixed. So a check of an
 // estimate passes always or never.
 Estimate estimate(const Integrator& integrator, const Scene& scene, const Ray& ray,
                   int paths = 40000)
 {
     Sampler sampler(SamplePattern::random, 1);
-    Color sum;
-    Color sum_of_squares;
+    Tally tally;
     for (int i = 0; i < paths; ++i) {
-        const Color seen = integrator.radiance(scene, ray, sampler);
-        REQUIRE(is_finite(seen) && seen.r >= 0.0 && seen.g >= 0.0 && seen.b >= 0.0);
-        sum += seen;
-        sum_of_squares += seen * seen;
+        tally.add(integrator.radiance(scene, ray, sampler));
     }
+    return tally.result();
+}
 
-    const Color mean = sum * (1.0 / paths);
-    const Color variance = sum_of_squares * (1.0 / paths) - mean * mean;
-    const auto root = [](double value) { return std::sqrt(std::max(0.0, value)); };
-    return {mean, {root(variance.r), root(variance.g), root(variance.b)}, paths};
+// What whole pixels see along one ray: each pixel is the mean of side * side paths, which
+// get their numbers under a pattern, and has a seed of its own. The estimate is of such
+// means, so its deviation says how far one pixel is from the truth.
+Estimate estimate_pixels(const Integrator& integrator, const Scene& scene, const Ray& ray,
+                         SamplePattern pattern, int side, int pixels = 500)
+{
+    Tally tally;
+    for (int pixel = 0; pixel < pixels; ++pixel) {
+        Sampler sampler(pattern, static_cast<std::uint64_t>(pixel) + 1);
+        Color total;
+        sampler.sample_unit_square(
+            side, [&](double, double) { total += integrator.radiance(scene, ray, sampler); });
+        tally.add(total * (1.0 / (side * side)));
+    }
+    return tally.result();
 }
 
 // The mean of so many paths is off by about deviation / sqrt(paths). It is off by four
@@ -880,6 +914,51 @@ TEST_CASE("path: finding a lamp both ways is nearly as good as the better way al
     close.add_area_light(Transform::translate({0, 0.1, 0}) * Transform::rotate_x(90), emission);
     check_sharing(close, under_the_lamp, floor_albedo * emission * share, PathStrategy::cosine,
                   PathStrategy::lights);
+}
+
+TEST_CASE("path: Sobol points bring a pixel closer to the truth than random numbers do")
+{
+    // Under the sobol pattern the 64 paths of a pixel get, at each step, numbers that are
+    // spread evenly. The pixels still have the expected mean, and one pixel is far less
+    // off: by under a quarter where the light comes straight from a lamp, and by under
+    // six tenths where it comes by way of several bounces or of a highlight too.
+    const PathIntegrator integrator(5);
+    const auto check_pixels = [&](const Scene& scene, const Ray& ray, Color expected,
+                                  double less_off) {
+        const Estimate by_chance =
+            estimate_pixels(integrator, scene, ray, SamplePattern::random, 8);
+        const Estimate spread = estimate_pixels(integrator, scene, ray, SamplePattern::sobol, 8);
+        check_mean(by_chance, expected);
+        check_mean(spread, expected);
+        CHECK(spread.deviation.r < less_off * by_chance.deviation.r);
+        CHECK(spread.deviation.g < less_off * by_chance.deviation.g);
+        CHECK(spread.deviation.b < less_off * by_chance.deviation.b);
+    };
+
+    // The square lamp over the floor, as in the test of a lamp's front.
+    const Color emission{3.0, 2.0, 1.0};
+    const double share = 4.0 / std::numbers::pi * std::atan(std::sqrt(0.5)) * std::sqrt(0.5);
+    Scene lit = scene_with_floor(floor_material);
+    lit.add_area_light(Transform::translate({0, 1, 0}) * Transform::rotate_x(90), emission);
+    check_pixels(lit, from_the_side, floor_albedo * emission * share, 0.25);
+
+    // The closed room, where the light comes by way of up to five bounces.
+    const Color glow{1.0, 2.0, 0.5};
+    const Color albedo{0.6, 0.4, 0.2};
+    const Scene room = closed_room(Material{.color = albedo, .diffuse = 1.0, .emission = glow});
+    check_pixels(room, forward,
+                 {glow.r * geometric_sum(albedo.r, 5), glow.g * geometric_sum(albedo.g, 5),
+                  glow.b * geometric_sum(albedo.b, 5)},
+                 0.6);
+
+    // The large lamp over a floor with a highlight, as in the test of highlights.
+    const Color soft{2.0, 1.0, 0.5};
+    const double from_highlight = 2.0 * 0.6 / 12.0 * (1.0 - std::pow(0.75, 6.0));
+    Scene shiny;
+    shiny.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
+                     Material{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0});
+    shiny.add_object(std::make_unique<Sphere>(Vec3{0, 5, 0}, 2.5), Material{.emission = soft});
+    check_pixels(shiny, from_above, soft * (from_highlight + 0.5 * 0.25), 0.6);
 }
 
 TEST_CASE("path: the random numbers decide the path")
