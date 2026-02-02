@@ -7,8 +7,12 @@ With no name, every scene in scenes/ is rendered to tests/reference/NAME.png. A 
 also be the path of a scene file. After the names, --samples N and --output FOLDER change
 the samples in a pixel and where the pictures go.
 
-Blender's renderer, Cycles, follows light as it really travels, and has no Phong shading.
-So each part of this program's lighting is put together from the parts Cycles has:
+Blender's renderer, Cycles, follows light as it really travels, as this program's path
+integrator does. So the scenes for that integrator, which are in PATH_TRACED, have the same
+materials and lamps in Cycles.
+
+The other scenes are for the whitted integrator. Its lighting is simpler, with Phong shading,
+which Cycles does not have. So each part of it is put together from the parts Cycles has:
 
   ambient light      an Emission shader
   diffuse light      a Diffuse BSDF, under lamps that are as strong at any distance
@@ -33,9 +37,14 @@ from mathutils import Matrix, Vector
 ROOT = Path(__file__).resolve().parent.parent
 
 # tests/test_reference.cpp renders with the same size and depth.
-WIDTH, HEIGHT = 240, 160
+SIZE = 240, 160
 MAX_DEPTH = 10
 SAMPLES = 1024
+
+# The scenes for the path integrator, and the sizes of their pictures. Light that comes by
+# way of other surfaces is noisy, so it takes more samples.
+PATH_TRACED = {"cornell": (200, 200)}
+PATH_TRACED_SAMPLES = 4096
 
 # Lamp energy that makes a white Diffuse BSDF facing the lamp exactly as bright as the
 # lamp's intensity. Measured with Blender 5.3 on a white board.
@@ -86,6 +95,11 @@ def seen_by_eye(tree):
     path = tree.nodes.new("ShaderNodeLightPath")
     return add_node(tree, "Math", [path.outputs["Is Camera Ray"], path.outputs["Is Singular Ray"]],
                     operation="MAXIMUM").outputs[0]
+
+
+def seen_from_behind(tree):
+    """1 for a ray that meets the back of a surface, and 0 for others."""
+    return tree.nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"]
 
 
 # Scene files
@@ -283,7 +297,7 @@ def phong_lobes(shininess, pieces=16):
     return [lobe for lobe in lobes if lobe[2] > 0.0]
 
 
-def add_material(name, material, textures, ambient_light, folder):
+def add_material(name, material, textures, ambient_light, folder, path_traced):
     result = bpy.data.materials.new(name)
     result.use_nodes = True
     result.cycles.emission_sampling = "NONE"
@@ -310,10 +324,13 @@ def add_material(name, material, textures, ambient_light, folder):
         normal = add_node(tree, "NormalMap", {"Strength": 1.0, "Color": texture("normal_map")},
                           space="TANGENT", uv_map="uv").outputs["Normal"]
 
-    # What the surface does with the light of the lamps and the ambient light.
-    ambient = material.get("ambient", 1.0)
+    # What the surface does with the light of the lamps and the ambient light. A path-traced
+    # scene has no ambient light, and light from anything counts there as a lamp's does.
+    ambient = 0.0 if path_traced else material.get("ambient", 1.0)
     diffuse = material.get("diffuse", 0.0)
     specular = material.get("specular", 0.0)
+    if path_traced and specular > 0.0:
+        raise ValueError("a highlight is not supported in a path-traced scene")
     local = []
     if ambient > 0.0:
         local.append(add_node(tree, "Emission", {
@@ -346,7 +363,20 @@ def add_material(name, material, textures, ambient_light, folder):
             shiny = mix_shaders(tree, glass / (mirror + glass), shiny, clear) if shiny else clear
         surface = mix_shaders(tree, mirror + glass, surface, shiny)
 
-    surface = mix_shaders(tree, seen_by_eye(tree), None, surface)
+    emission = material.get("emission", [0, 0, 0])
+    if max(emission) > 0.0:
+        if not path_traced:
+            raise ValueError("emission is supported in a path-traced scene only")
+        result.cycles.emission_sampling = "FRONT"
+        emitted, strength = split_intensity(emission)
+        glow = add_node(tree, "Emission", {
+            "Color": times(tree, filter_color, emitted) if filter_color else rgba(emitted),
+            "Strength": strength}).outputs[0]
+        glow = mix_shaders(tree, seen_from_behind(tree), glow, None)
+        surface = add_shaders(tree, [surface, glow] if surface else [glow])
+
+    if not path_traced:
+        surface = mix_shaders(tree, seen_by_eye(tree), None, surface)
     if "alpha_map" in material:
         red = add_node(tree, "SeparateColor", [texture("alpha_map")]).outputs["Red"]
         see_through = add_node(tree, "BsdfTransparent", {"Color": rgba([1, 1, 1])}).outputs[0]
@@ -391,14 +421,18 @@ def keep_strength(lamp, per_cosine=False):
     tree.links.new(strength, emission.inputs["Strength"])
 
 
-def add_point_light(scene, name, light):
+def add_point_light(scene, name, light, path_traced):
     color, strength = split_intensity(light.get("intensity", [1, 1, 1]))
     lamp = bpy.data.lights.new(name, "POINT")
     lamp.shadow_soft_size = 0.0
     lamp.use_soft_falloff = False
     lamp.color = color
-    lamp.energy = strength * POINT_LAMP_ENERGY
-    keep_strength(lamp)
+    if path_traced:
+        # The intensity is the power for each unit of solid angle, and energy is all of it.
+        lamp.energy = strength * 4.0 * math.pi
+    else:
+        lamp.energy = strength * POINT_LAMP_ENERGY
+        keep_strength(lamp)
 
     obj = bpy.data.objects.new(name, lamp)
     obj.location = light["position"]
@@ -439,8 +473,8 @@ def add_area_light(scene, name, light):
     tree = material.node_tree
     tree.nodes.clear()
     glow = add_node(tree, "Emission", {"Color": rgba(color), "Strength": strength}).outputs[0]
-    back = tree.nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"]
-    surface = mix_shaders(tree, seen_by_eye(tree), None, mix_shaders(tree, back, glow, None))
+    glow = mix_shaders(tree, seen_from_behind(tree), glow, None)
+    surface = mix_shaders(tree, seen_by_eye(tree), None, glow)
     add_node(tree, "OutputMaterial", {"Surface": surface})
     add_shape(scene, name + " panel", "quad", matrix, material)
 
@@ -477,10 +511,9 @@ def add_camera(scene, camera):
     scene.camera = obj
 
 
-def set_up_render(scene, samples):
+def set_up_render(scene, size, samples, path_traced):
     scene.render.engine = "CYCLES"
-    scene.render.resolution_x = WIDTH
-    scene.render.resolution_y = HEIGHT
+    scene.render.resolution_x, scene.render.resolution_y = size
     scene.render.resolution_percentage = 100
     scene.render.dither_intensity = 0.0
     scene.render.image_settings.file_format = "PNG"
@@ -501,10 +534,13 @@ def set_up_render(scene, samples):
     cycles.use_denoising = False
     cycles.pixel_filter_type = "BOX"  # A pixel is the mean of what is inside it.
     cycles.filter_width = 1.0
-    cycles.max_bounces = MAX_DEPTH
-    cycles.glossy_bounces = MAX_DEPTH
-    cycles.transmission_bounces = MAX_DEPTH
-    cycles.diffuse_bounces = 0
+    # With no bounces Cycles shows what the lamps light directly. The path integrator counts
+    # that as one.
+    bounces = MAX_DEPTH - 1 if path_traced else MAX_DEPTH
+    cycles.max_bounces = bounces
+    cycles.glossy_bounces = bounces
+    cycles.transmission_bounces = bounces
+    cycles.diffuse_bounces = bounces if path_traced else 0
     cycles.volume_bounces = 0
     cycles.transparent_max_bounces = 64
     cycles.sample_clamp_direct = 0.0
@@ -512,8 +548,8 @@ def set_up_render(scene, samples):
     cycles.light_sampling_threshold = 0.0
     cycles.use_light_tree = False  # It expects lamps to fade with distance.
     cycles.blur_glossy = 0.0
-    cycles.caustics_reflective = False
-    cycles.caustics_refractive = False
+    cycles.caustics_reflective = path_traced
+    cycles.caustics_refractive = path_traced
 
 
 def keep_only_picture(path):
@@ -529,7 +565,10 @@ def keep_only_picture(path):
     path.write_bytes(kept)
 
 
-def render_scene(path, output, samples=SAMPLES):
+def render_scene(path, output, samples=None):
+    path_traced = path.stem in PATH_TRACED
+    size = PATH_TRACED.get(path.stem, SIZE)
+    samples = samples or (PATH_TRACED_SAMPLES if path_traced else SAMPLES)
     with open(path, encoding="utf-8") as file:
         description = json.load(file)
     if description["version"] != 1:
@@ -538,26 +577,34 @@ def render_scene(path, output, samples=SAMPLES):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     IMAGES.clear()
     scene = bpy.context.scene
-    set_up_render(scene, samples)
+    set_up_render(scene, size, samples, path_traced)
     add_camera(scene, description["camera"])
 
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
     background = world.node_tree.nodes["Background"]
     background.inputs["Color"].default_value = rgba(description.get("background", [0, 0, 0]))
-    world.node_tree.links.new(seen_by_eye(world.node_tree), background.inputs["Strength"])
+    if not path_traced:
+        world.node_tree.links.new(seen_by_eye(world.node_tree), background.inputs["Strength"])
     scene.world = world
 
     textures = description.get("textures", {})
     ambient_light = description.get("ambient_light", [1, 1, 1])
     materials = {
-        name: add_material(name, material, textures, ambient_light, path.parent)
+        name: add_material(name, material, textures, ambient_light, path.parent, path_traced)
         for name, material in description.get("materials", {}).items()}
 
     for index, light in enumerate(description.get("lights", [])):
         name = "light %d" % index
         if light["type"] == "point":
-            add_point_light(scene, name, light)
+            add_point_light(scene, name, light, path_traced)
+        elif light["type"] == "area" and path_traced:
+            # A black square whose front gives off light.
+            glow = {"emission": light.get("intensity", [1, 1, 1])}
+            if "texture" in light:
+                glow["texture"] = light["texture"]
+            add_shape(scene, name, "quad", transform_matrix(light.get("transform", [])),
+                      add_material(name, glow, textures, ambient_light, path.parent, path_traced))
         elif light["type"] == "area":
             add_area_light(scene, name, light)
         else:
@@ -575,7 +622,7 @@ def render_scene(path, output, samples=SAMPLES):
 def main():
     parser = argparse.ArgumentParser(prog="blender_reference.py")
     parser.add_argument("names", nargs="*", help="scenes to render, such as glass")
-    parser.add_argument("--samples", type=int, default=SAMPLES)
+    parser.add_argument("--samples", type=int)
     parser.add_argument("--output", type=Path, default=ROOT / "tests" / "reference")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 

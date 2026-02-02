@@ -6,18 +6,18 @@
 
 #include "io/image_file.h"
 #include "io/scene_file.h"
+#include "render/integrator.h"
 #include "render/renderer.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <filesystem>
-#include <initializer_list>
+#include <iterator>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <vector>
 
 using namespace lt;
 
@@ -25,6 +25,19 @@ namespace {
 
 // As in tools/blender_reference.py.
 constexpr int max_depth = 10;
+
+// How a scene is rendered and compared.
+struct Method {
+    std::string_view integrator;
+    int samples_per_pixel;
+    SamplePattern pattern;
+    int block;  // Each block of so many by so many pixels counts as one, their mean.
+};
+constexpr Method whitted{"whitted", 64, SamplePattern::jittered, 1};
+
+// A path-traced picture has noise that would hide what matters. The mean of 16 pixels has
+// little of it.
+constexpr Method path_traced{"path", 256, SamplePattern::sobol, 4};
 
 // A pixel differs by as much as its channel that differs most, on the sRGB curve from 0
 // to 1. Two pictures are alike if the mean of that is small and few pixels are far off.
@@ -41,42 +54,58 @@ struct Difference {
 // glass. README.md says what they are.
 struct Limit {
     std::string_view scene;
+    Method method;
     Difference most;
 };
 constexpr Limit limits[] = {
-    {"depth-of-field", {0.0080, 0.001}},
-    {"glass", {0.0030, 0.002}},
-    {"lights", {0.0005, 0.001}},
-    {"maps", {0.0065, 0.001}},
-    {"mirror", {0.0012, 0.001}},
-    {"primitives", {0.0005, 0.001}},
-    {"shapes", {0.0005, 0.001}},
-    {"soft-shadows", {0.0020, 0.001}},
-    {"sphere", {0.0005, 0.001}},
-    {"textures", {0.0035, 0.001}},
+    {"cornell", path_traced, {0.0050, 0.001}},
+    {"depth-of-field", whitted, {0.0080, 0.001}},
+    {"glass", whitted, {0.0030, 0.002}},
+    {"lights", whitted, {0.0005, 0.001}},
+    {"maps", whitted, {0.0065, 0.001}},
+    {"mirror", whitted, {0.0012, 0.001}},
+    {"primitives", whitted, {0.0005, 0.001}},
+    {"shapes", whitted, {0.0005, 0.001}},
+    {"soft-shadows", whitted, {0.0020, 0.001}},
+    {"sphere", whitted, {0.0005, 0.001}},
+    {"textures", whitted, {0.0035, 0.001}},
 };
 
-// The reference holds the bytes of its file as they are, from 0 to 1.
+// The picture with each block of side x side pixels as one pixel, their mean.
+Image in_blocks(const Image& picture, int side)
+{
+    Image blocks(picture.width() / side, picture.height() / side);
+    for (int y = 0; y < blocks.height(); ++y) {
+        for (int x = 0; x < blocks.width(); ++x) {
+            Color total;
+            for (int i = 0; i < side * side; ++i) {
+                total += picture.at(x * side + i % side, y * side + i / side);
+            }
+            blocks.at(x, y) = total * (1.0 / (side * side));
+        }
+    }
+    return blocks;
+}
+
+// Both hold the bytes of their files as they are, from 0 to 1.
 Difference compare(const Image& ours, const Image& reference)
 {
-    const std::vector<unsigned char> bytes = to_srgb8(ours);
     double total = 0.0;
-    std::size_t far_off_pixels = 0;
-    std::size_t index = 0;
+    int far_off_pixels = 0;
     for (int y = 0; y < reference.height(); ++y) {
         for (int x = 0; x < reference.width(); ++x) {
+            const Color& actual = ours.at(x, y);
             const Color& expected = reference.at(x, y);
-            double worst = 0.0;
-            for (const double channel : {expected.r, expected.g, expected.b}) {
-                worst = std::max(worst, std::abs(bytes[index++] / 255.0 - channel));
-            }
+            const double worst =
+                std::max({std::abs(actual.r - expected.r), std::abs(actual.g - expected.g),
+                          std::abs(actual.b - expected.b)});
             total += worst;
             far_off_pixels += worst > far_off ? 1 : 0;
         }
     }
 
     const double pixels = static_cast<double>(reference.width()) * reference.height();
-    return {total / pixels, static_cast<double>(far_off_pixels) / pixels};
+    return {total / pixels, far_off_pixels / pixels};
 }
 
 }  // namespace
@@ -101,18 +130,22 @@ TEST_CASE("reference: every scene looks as it does in Blender")
         }
         const Image reference = read_png(references / (name + ".png"), ColorEncoding::linear);
 
-        const Scene scene = load_scene(entry.path());
-        const Image image = render(scene, WhittedIntegrator(max_depth),
-                                   {.width = reference.width(),
-                                    .height = reference.height(),
-                                    .samples_per_pixel = 64,
-                                    .threads = threads});
+        const Method& method = limit->method;
+        const std::unique_ptr<Integrator> integrator =
+            make_integrator(method.integrator, {.max_depth = max_depth});
+        const std::filesystem::path ours = test::output_path("reference-" + name + ".png");
+        write_png(ours, render(load_scene(entry.path()), *integrator,
+                               {.width = reference.width(),
+                                .height = reference.height(),
+                                .samples_per_pixel = method.samples_per_pixel,
+                                .pattern = method.pattern,
+                                .threads = threads}));
+        const Image image = read_png(ours, ColorEncoding::linear);
 
-        const Difference difference = compare(image, reference);
+        const Difference difference =
+            compare(in_blocks(image, method.block), in_blocks(reference, method.block));
         if (difference.mean > limit->most.mean ||
             difference.far_off_share > limit->most.far_off_share) {
-            const std::filesystem::path ours = test::output_path("reference-" + name + ".png");
-            write_png(ours, image);
             std::ostringstream message;
             message << name << ": the mean difference is " << difference.mean << " (at most "
                     << limit->most.mean << "), and " << 100.0 * difference.far_off_share

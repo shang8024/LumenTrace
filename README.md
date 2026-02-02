@@ -47,6 +47,7 @@ lumentrace --scene scenes/textures.json --width 960 --height 640 --pixel-samples
 lumentrace --scene scenes/mirror.json --output mirror.png
 lumentrace --scene scenes/sphere.json --size 256 --output sphere.png
 lumentrace --scene scenes/primitives.json --integrator normals --width 640 --height 360 --output normals.png
+lumentrace --scene scenes/cornell.json --integrator path --pixel-samples 256 --sampler sobol --output cornell.png
 ```
 
 | Option | Meaning |
@@ -70,7 +71,9 @@ black. `shapes.json` is a tilted ellipsoid and a sphere above a square
 floor. `primitives.json` is a sphere, a cylinder and an ellipsoid standing
 on a floor. `lights.json` puts two point lights over the same objects.
 `mirror.json` stands them on a mirror floor and makes the sphere a mirror
-too. The others are for the [pictures](#pictures).
+too. `cornell.json` is the Cornell box, a room with a red and a green wall
+and a lamp in the ceiling. Its lamp is as strong as `path` needs it, and far
+too strong for `whitted`. The others are for the [pictures](#pictures).
 
 The `ambient` integrator gives each surface one flat colour. `whitted` adds
 diffuse light, highlights and shadows from the scene's lights, and mirrors
@@ -349,16 +352,23 @@ ThreadSanitizer.
 Whether a whole picture is right is for the render test to say.
 [Blender](https://www.blender.org) 5.3 rendered every scene in `scenes` with
 Cycles, and its pictures are in `tests/reference`. The test renders each scene
-with this program, at the same 240 by 160 pixels with 64 rays through each
-pixel, and compares the two pictures.
+with this program, at the same size, and compares the two pictures.
+
+Cycles is a path tracer too. So `cornell` is rendered with `path`, and Blender
+gets the same walls and the same lamp, with nothing added to make the pictures
+match. This is what both make of it with 4096 paths for each pixel:
+
+![The Cornell box as LumenTrace renders it and as Blender does, and the difference between the two](docs/images/cornell-comparison.png)
+
+The other scenes are rendered with `whitted`, whose light is simpler than that
+of Cycles. It does not fade with distance, a highlight follows the Phong
+formula, and ambient light stands in for the light that surfaces send to each
+other. So `tools/blender_reference.py` builds each of these out of Cycles'
+shader nodes, and its first lines say how.
 
 ![Three scenes as LumenTrace renders them and as Blender does, and the difference between the two](docs/images/blender-comparison.png)
 
-Cycles follows the physics of light, and the light of this program is simpler.
-It does not fade with distance, a highlight follows the Phong formula, and
-ambient light stands in for the light that surfaces send to each other. So
-`tools/blender_reference.py` builds each of these out of Cycles' shader nodes,
-and its first lines say how. This makes the pictures again, in a few minutes:
+This makes Blender's pictures again, in a few minutes:
 
 ```sh
 blender -b --factory-startup -P tools/blender_reference.py
@@ -366,10 +376,14 @@ blender -b --factory-startup -P tools/blender_reference.py
 
 A pixel differs by as much as its channel that differs most, with channels
 from 0 to 1 as the PNG files hold them. The test measures the mean of that
-over the picture, and the share of the pixels that differ by more than 0.05:
+over the picture, and the share of the pixels that differ by more than 0.05.
+It sends 64 rays through each pixel with `whitted`. With `path` it follows 256
+paths, which leaves more noise, so each square of 4 by 4 pixels then counts as
+one pixel of their mean colour.
 
 | Scene | Mean difference | Pixels more than 0.05 off |
 | --- | ---: | ---: |
+| `cornell` | 0.0026 | none |
 | `sphere` | 0.0001 | 0.04% |
 | `shapes` | 0.0001 | 0.03% |
 | `primitives` | 0.0001 | none |
@@ -388,7 +402,9 @@ A highlight covers few pixels, so a small change to a highlight alone can pass.
 
 Most of what the table shows is noise, because both programs send random
 rays, and the edges of balls and cylinders, which Blender draws as meshes with
-256 faces around. In two places the programs go different ways:
+256 faces around. In `cornell` it is noise alone: it shrinks as either program
+follows more paths, and over the whole picture the two are equally bright to
+within 0.02%. In two places the programs go different ways:
 
 - Blender dims light that grazes a surface with a normal map, which softens
   the edge where such a surface turns away from the light. This program does
