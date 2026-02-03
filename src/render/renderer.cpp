@@ -21,6 +21,9 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderOptio
     if (side == 0) {
         throw std::invalid_argument("The number of samples in a pixel must be a square");
     }
+    if (options.pass < 0) {
+        throw std::invalid_argument("The number of a pass must not be negative");
+    }
     if (options.threads < 1) {
         throw std::invalid_argument("The number of threads must be at least 1");
     }
@@ -34,8 +37,9 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderOptio
         // Each pixel has its own random numbers, so it does not matter which is
         // rendered first.
         const std::int64_t pixel = std::int64_t{y} * options.width + x;
-        Sampler sampler(options.pattern, mix_bits(mix_bits(options.seed + 1) +
-                                                   static_cast<std::uint64_t>(pixel)));
+        const std::uint64_t seed =
+            mix_bits(mix_bits(options.seed + 1) + static_cast<std::uint64_t>(pixel));
+        Sampler sampler(options.pattern, seed, options.pass);
 
         // Image y grows upward while rows grow downward.
         Color total;

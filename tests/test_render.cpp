@@ -289,6 +289,68 @@ TEST_CASE("render: Sobol samples are spread evenly in a pixel and in what it sam
     }
 }
 
+TEST_CASE("render: the passes of an image have other samples")
+{
+    for (const SamplePattern pattern :
+         {SamplePattern::jittered, SamplePattern::random, SamplePattern::sobol}) {
+        std::vector<double> numbers;
+        for (const int pass : {0, 1, 2, 3}) {
+            const NumberKeeper keeper;
+            static_cast<void>(
+                render(Scene{}, keeper,
+                       {.width = 8, .height = 4, .pattern = pattern, .pass = pass}));
+            numbers.insert(numbers.end(), keeper.numbers.begin(), keeper.numbers.end());
+        }
+        CHECK(numbers.size() == 4 * 32 * 4);
+        std::sort(numbers.begin(), numbers.end());
+        CHECK(std::adjacent_find(numbers.begin(), numbers.end()) == numbers.end());
+    }
+}
+
+TEST_CASE("render: the passes of a Sobol image add up to one with all their samples")
+{
+    // The lens, the lamp and the bounces all take samples.
+    Scene scene = sphere_ahead(60.0);
+    scene.camera = Camera({0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 60.0,
+                          {.radius = 0.2, .focus_distance = 2.0});
+    scene.background = {0.1, 0.2, 0.3};
+    scene.add_area_light(Transform::translate({0, 3, -2}) * Transform::rotate_x(90), {4, 3, 2});
+
+    const PathIntegrator path(4);
+    const auto picture = [&](int samples, int pass) {
+        return render(scene, path,
+                      {.width = 12,
+                       .height = 8,
+                       .samples_per_pixel = samples,
+                       .pattern = SamplePattern::sobol,
+                       .pass = pass});
+    };
+    const Image whole = picture(16, 0);
+    for (const int samples : {1, 4}) {
+        const int passes = 16 / samples;
+        std::vector<Image> images;
+        for (int pass = 0; pass < passes; ++pass) {
+            images.push_back(picture(samples, pass));
+        }
+        for (int y = 0; y < whole.height(); ++y) {
+            for (int x = 0; x < whole.width(); ++x) {
+                Color total;
+                for (const Image& image : images) {
+                    total += image.at(x, y);
+                }
+                const Color expected = whole.at(x, y);
+                CHECK_COLOR(total * (1.0 / passes), expected.r, expected.g, expected.b);
+            }
+        }
+    }
+}
+
+TEST_CASE("render: passes count from 0")
+{
+    CHECK_THROWS_AS(render(Scene{}, AmbientIntegrator{}, {.width = 1, .height = 1, .pass = -1}),
+                    std::invalid_argument);
+}
+
 TEST_CASE("depth of field: the rays of a pixel come from all over the lens")
 {
     Scene scene;

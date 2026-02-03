@@ -95,8 +95,14 @@ Vec3 unit_square_to_lobe(double x, double y, double exponent);
 // Chooses where samples are.
 class Sampler {
 public:
-    Sampler(SamplePattern pattern, std::uint64_t seed)
-        : pattern_(pattern), rng_(seed), sobol_seed_(mix_bits(seed + 1))
+    // Samplers with the same seed and other passes choose other samples. Under
+    // SamplePattern::sobol they take turns at one sequence: each goes on where the pass
+    // before it ended, if they all take as many samples.
+    Sampler(SamplePattern pattern, std::uint64_t seed, int pass = 0)
+        : pattern_(pattern),
+          rng_(seed ^ mix_bits(static_cast<std::uint64_t>(pass))),
+          sobol_seed_(mix_bits(seed + 1)),
+          sobol_index_(static_cast<std::uint32_t>(pass))
     {
     }
 
@@ -217,7 +223,7 @@ private:
     SamplePattern pattern_;
     Rng rng_;
     std::uint64_t sobol_seed_;
-    std::uint32_t sobol_index_ = 0;     // Of the sample that is at work.
+    std::uint32_t sobol_index_;         // Of the sample that is at work.
     std::uint32_t sobol_sequence_ = 0;  // The sequence that it takes its next point from.
 };
 
