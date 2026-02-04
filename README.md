@@ -40,6 +40,15 @@ the build on any compiler warning. Add `-DLUMENTRACE_LTO=OFF` to build
 sooner after a change. The program is then slower, because release builds
 no longer use link-time optimisation.
 
+With [Emscripten](https://emscripten.org) the renderer becomes a module for
+web pages, `build/web/web/lumentrace.js` and `lumentrace.wasm`. The comment
+at the top of `web/engine.cpp` shows how a page uses it.
+
+```sh
+emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web
+```
+
 ## Render
 
 ```sh

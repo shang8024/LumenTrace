@@ -6,6 +6,12 @@ option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
 option(LUMENTRACE_LTO "Use link-time optimisation in release builds" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
+# The libraries need this too, so it comes before them.
+if(EMSCRIPTEN)
+    add_compile_options(-fwasm-exceptions)
+    add_link_options(-fwasm-exceptions)
+endif()
+
 include(cmake/dependencies.cmake)
 find_package(Threads REQUIRED)
 
@@ -71,6 +77,12 @@ target_link_libraries(lumentrace_core
     PRIVATE nlohmann_json::nlohmann_json png_static
 )
 lumentrace_set_defaults(lumentrace_core)
+
+# Emscripten builds the renderer as a module for web pages, and nothing else.
+if(EMSCRIPTEN)
+    add_subdirectory(web)
+    return()
+endif()
 
 add_executable(lumentrace src/main.cpp)
 # On Windows the manifest lets a path have any characters. A MinGW linker takes
