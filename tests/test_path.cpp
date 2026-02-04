@@ -191,6 +191,11 @@ protected:
                 .tangent_u = {1, 0, 0},
                 .tangent_v = {0, 1, 0}};
     }
+
+    double local_reach(Vec3 direction) const override
+    {
+        return std::abs(direction.x) + std::abs(direction.y);
+    }
 };
 
 }  // namespace

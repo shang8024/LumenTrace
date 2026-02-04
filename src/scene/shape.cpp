@@ -113,6 +113,25 @@ std::optional<Hit> Shape::intersect(const Ray& ray, double t_min, double t_max) 
     return crossing ? std::optional{hit_at(ray, *crossing)} : std::nullopt;
 }
 
+Box Shape::bounds() const
+{
+    // A point of the shape is as far along an axis of the world as the object's origin,
+    // plus the dot product of its place in object space and a vector that stands for the
+    // axis there.
+    const Vec3 origin = object_to_world_.point_to_world({0.0, 0.0, 0.0});
+    const Vec3 x_axis = object_to_world_.normal_to_local({1.0, 0.0, 0.0});
+    const Vec3 y_axis = object_to_world_.normal_to_local({0.0, 1.0, 0.0});
+    const Vec3 z_axis = object_to_world_.normal_to_local({0.0, 0.0, 1.0});
+    const Vec3 low =
+        origin - Vec3{local_reach(-x_axis), local_reach(-y_axis), local_reach(-z_axis)};
+    const Vec3 high =
+        origin + Vec3{local_reach(x_axis), local_reach(y_axis), local_reach(z_axis)};
+
+    const double margin = std::max(rounding_margin(low), rounding_margin(high));
+    const Vec3 margins{margin, margin, margin};
+    return {low - margins, high + margins};
+}
+
 std::optional<SurfacePoint> Shape::sample_surface(double u, double v) const
 {
     std::optional<SurfacePoint> sample = sample_local_surface(u, v);
@@ -196,6 +215,11 @@ Shape::LocalSurface Sphere::local_surface_at(Vec3 point, int) const
     };
 }
 
+double Sphere::local_reach(Vec3 direction) const
+{
+    return length(direction);
+}
+
 std::optional<SurfacePoint> Sphere::sample_local_surface(double u, double v) const
 {
     // A band around a sphere is as large as it is high, as Archimedes found. So equal
@@ -242,6 +266,12 @@ Shape::LocalSurface Quad::local_surface_at(Vec3 point, int) const
         .tangent_u = {1.0, 0.0, 0.0},
         .tangent_v = {0.0, 1.0, 0.0},
     };
+}
+
+double Quad::local_reach(Vec3 direction) const
+{
+    // To one of the corners.
+    return std::abs(direction.x) + std::abs(direction.y);
 }
 
 std::optional<SurfacePoint> Quad::sample_local_surface(double u, double v) const
@@ -305,6 +335,13 @@ Shape::LocalSurface Cylinder::local_surface_at(Vec3 point, int part) const
         .tangent_u = {1.0, 0.0, 0.0},
         .tangent_v = {0.0, 0.0, -y},
     };
+}
+
+double Cylinder::local_reach(Vec3 direction) const
+{
+    // To the rim of a cap.
+    return std::abs(direction.y) +
+           std::sqrt(direction.x * direction.x + direction.z * direction.z);
 }
 
 std::optional<SurfacePoint> Cylinder::sample_local_surface(double u, double v) const

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/box.h"
 #include "core/ray.h"
 #include "core/transform.h"
 #include "core/vec.h"
@@ -80,6 +81,10 @@ public:
     // find_crossing and hit_at in one.
     std::optional<Hit> intersect(const Ray& ray, double t_min, double t_max) const;
 
+    // A box in world space that just holds the shape. It is larger by a rounding margin, so
+    // that every hit is inside.
+    Box bounds() const;
+
     // The surface point for u and v from 0 to 1. Equal steps cover equal areas in object
     // space, and all of the surface is covered. Empty for a shape that cannot be sampled,
     // and so cannot be a light.
@@ -108,6 +113,10 @@ protected:
 
     // part is Crossing::part.
     virtual LocalSurface local_surface_at(Vec3 point, int part) const = 0;
+
+    // How far the shape reaches in a direction of object space, of any length: the largest
+    // dot product of the direction and a point of the shape.
+    virtual double local_reach(Vec3 direction) const = 0;
 
     // As sample_surface, in object space. The normal has any non-zero length, and the
     // density is left for sample_surface to work out. A shape that has this has
@@ -139,6 +148,7 @@ protected:
     std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
+    double local_reach(Vec3 direction) const override;
     std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
     double local_area() const override;
 };
@@ -153,6 +163,7 @@ protected:
     std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
+    double local_reach(Vec3 direction) const override;
     std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
     double local_area() const override;
 };
@@ -168,6 +179,7 @@ protected:
     std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                 double t_max) const override;
     LocalSurface local_surface_at(Vec3 point, int part) const override;
+    double local_reach(Vec3 direction) const override;
     std::optional<SurfacePoint> sample_local_surface(double u, double v) const override;
     double local_area() const override;
 };

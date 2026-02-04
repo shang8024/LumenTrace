@@ -702,6 +702,73 @@ TEST_CASE("surface samples: the density says how close together they are")
     }
 }
 
+TEST_CASE("bounds: a box just holds a shape")
+{
+    const auto has_box = [](const Shape& shape, Vec3 low, Vec3 high) {
+        const Box box = shape.bounds();
+        return nearly_equal(box.low, low, 1e-7) && nearly_equal(box.high, high, 1e-7);
+    };
+
+    const Transform moved = Transform::translate({10, 20, 30});
+    CHECK(has_box(Sphere{moved}, {9, 19, 29}, {11, 21, 31}));
+    CHECK(has_box(Quad{moved}, {9, 19, 30}, {11, 21, 30}));
+    CHECK(has_box(Cylinder{moved}, {9, 19, 29}, {11, 21, 31}));
+
+    const Transform stretched = Transform::scale({2, 3, 4});
+    CHECK(has_box(Sphere{stretched}, {-2, -3, -4}, {2, 3, 4}));
+    CHECK(has_box(Quad{stretched}, {-2, -3, 0}, {2, 3, 0}));
+    CHECK(has_box(Cylinder{stretched}, {-2, -3, -4}, {2, 3, 4}));
+
+    // Turned by 45 degrees, the square stands on a corner, and so does the cylinder when
+    // it is seen from the side.
+    const double root = std::numbers::sqrt2;
+    const Transform turned = Transform::rotate_z(45);
+    CHECK(has_box(Sphere{turned}, {-1, -1, -1}, {1, 1, 1}));
+    CHECK(has_box(Quad{turned}, {-root, -root, 0}, {root, root, 0}));
+    CHECK(has_box(Cylinder{turned}, {-root, -root, -1}, {root, root, 1}));
+}
+
+TEST_CASE("bounds: however a shape is placed, it fills its box and stays inside")
+{
+    for_each_kind(uneven_placement(), [](const Shape& shape) {
+        // The box of many points of the surface.
+        Box reached;
+        for (int i = 0; i < 300; ++i) {
+            for (int j = 0; j < 300; ++j) {
+                const Vec3 point = shape.sample_surface(i / 299.0, j / 299.0)->point;
+                reached.add({point, point});
+            }
+        }
+
+        const Box box = shape.bounds();
+        CHECK(box.low.x < reached.low.x && reached.high.x < box.high.x);
+        CHECK(box.low.y < reached.low.y && reached.high.y < box.high.y);
+        CHECK(box.low.z < reached.low.z && reached.high.z < box.high.z);
+        CHECK(nearly_equal(reached.low, box.low, 1e-3));
+        CHECK(nearly_equal(reached.high, box.high, 1e-3));
+    });
+}
+
+TEST_CASE("bounds: a box grows to hold another one")
+{
+    Box box;
+    CHECK_NEAR(box.surface_area(), 0.0, 0.0);
+
+    // An empty box has nothing to hold.
+    box.add(Box{});
+    CHECK_NEAR(box.surface_area(), 0.0, 0.0);
+
+    box.add({{0, 2, 4}, {1, 4, 7}});
+    CHECK(nearly_equal(box.low, {0, 2, 4}, 0.0));
+    CHECK(nearly_equal(box.high, {1, 4, 7}, 0.0));
+    CHECK(nearly_equal(box.center(), {0.5, 3, 5.5}, 1e-12));
+    CHECK_NEAR(box.surface_area(), 22.0, 1e-12);
+
+    box.add({{-1, 3, 5}, {0.5, 3.5, 9}});
+    CHECK(nearly_equal(box.low, {-1, 2, 4}, 0.0));
+    CHECK(nearly_equal(box.high, {1, 4, 9}, 0.0));
+}
+
 TEST_CASE("spawn_ray: a ray leaving a surface does not hit it again")
 {
     const struct {

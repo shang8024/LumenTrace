@@ -40,6 +40,8 @@ protected:
                 .shading_normal = shading_normal_};
     }
 
+    double local_reach(Vec3) const override { return infinity; }
+
 private:
     Vec3 shading_normal_;
 };

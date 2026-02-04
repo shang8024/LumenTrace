@@ -17,15 +17,20 @@ struct Ray {
     constexpr Vec3 at(double t) const { return origin + direction * t; }
 };
 
+// More than rounding can put a hit point off its surface. It grows with the point's
+// coordinates, as the rounding error does.
+inline double rounding_margin(Vec3 point)
+{
+    return 1e-9 * std::max({1.0, std::abs(point.x), std::abs(point.y), std::abs(point.z)});
+}
+
 // A ray that leaves a surface. The origin moves along the normal, to the side the ray
 // goes to, so that rounding in the hit point cannot make the ray hit the surface it came
-// from. The step grows with the point's coordinates, as the rounding error does.
+// from.
 inline Ray spawn_ray(Vec3 point, Vec3 normal, Vec3 direction)
 {
-    const double size =
-        std::max({1.0, std::abs(point.x), std::abs(point.y), std::abs(point.z)});
     const double side = dot(direction, normal) < 0.0 ? -1.0 : 1.0;
-    return {point + normal * (side * 1e-9 * size), direction};
+    return {point + normal * (side * rounding_margin(point)), direction};
 }
 
 }  // namespace lt
