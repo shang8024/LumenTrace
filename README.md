@@ -81,8 +81,10 @@ floor. `primitives.json` is a sphere, a cylinder and an ellipsoid standing
 on a floor. `lights.json` puts two point lights over the same objects.
 `mirror.json` stands them on a mirror floor and makes the sphere a mirror
 too. `cornell.json` is the Cornell box, a room with a red and a green wall
-and a lamp in the ceiling. Its lamp is as strong as `path` needs it, and far
-too strong for `whitted`. The others are for the [pictures](#pictures).
+and a lamp in the ceiling. `christmas.json` is a snow globe with a snowman and
+a house in it, among lanterns. The lamps of these two are as strong as `path`
+needs them, and far too strong for `whitted`. The others are for the
+[pictures](#pictures).
 
 The `ambient` integrator gives each surface one flat colour. `whitted` adds
 diffuse light, highlights and shadows from the scene's lights, and mirrors
@@ -363,9 +365,10 @@ Whether a whole picture is right is for the render test to say.
 Cycles, and its pictures are in `tests/reference`. The test renders each scene
 with this program, at the same size, and compares the two pictures.
 
-Cycles is a path tracer too. So `cornell` is rendered with `path`, and Blender
-gets the same walls and the same lamp, with nothing added to make the pictures
-match. This is what both make of it with 4096 paths for each pixel:
+Cycles is a path tracer too. So `christmas` and `cornell` are rendered with
+`path`, and Blender gets the same surfaces and the same lamps, with nothing
+added to make the pictures match. This is what both make of `cornell` with 4096
+paths for each pixel:
 
 ![The Cornell box as LumenTrace renders it and as Blender does, and the difference between the two](docs/images/cornell-comparison.png)
 
@@ -392,6 +395,7 @@ one pixel of their mean colour.
 
 | Scene | Mean difference | Pixels more than 0.05 off |
 | --- | ---: | ---: |
+| `christmas` | 0.0080 | 0.08% |
 | `cornell` | 0.0026 | none |
 | `sphere` | 0.0001 | 0.04% |
 | `shapes` | 0.0001 | 0.03% |
@@ -413,7 +417,9 @@ Most of what the table shows is noise, because both programs send random
 rays, and the edges of balls and cylinders, which Blender draws as meshes with
 256 faces around. In `cornell` it is noise alone: it shrinks as either program
 follows more paths, and over the whole picture the two are equally bright to
-within 0.02%. In two places the programs go different ways:
+within 0.02%. `christmas` has more noise, because a path there has eleven lamps
+to choose from. With 4096 paths for each pixel its difference is 0.0028. In two
+places the programs go different ways:
 
 - Blender dims light that grazes a surface with a normal map, which softens
   the edge where such a surface turns away from the light. This program does
@@ -436,7 +442,7 @@ debug build would take minutes to render the scenes.
 | `src/cli.*`, `src/main.cpp` | The command line |
 | `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
-| `tools` | The scripts that make the maps for `scenes/maps.json` and Blender's pictures |
+| `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures |
 | `cmake` | The libraries the build downloads |
 | `docs` | The pictures on this page |
 

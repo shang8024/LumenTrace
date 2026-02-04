@@ -43,7 +43,7 @@ SAMPLES = 1024
 
 # The scenes for the path integrator, and the sizes of their pictures. Light that comes by
 # way of other surfaces is noisy, so it takes more samples.
-PATH_TRACED = {"cornell": (200, 200)}
+PATH_TRACED = {"christmas": (240, 160), "cornell": (200, 200)}
 PATH_TRACED_SAMPLES = 4096
 
 # Lamp energy that makes a white Diffuse BSDF facing the lamp exactly as bright as the
