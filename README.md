@@ -1,6 +1,9 @@
 # LumenTrace
 
-![A globe, a can with a label and a mirror ball on a chequered floor](docs/images/textures.png)
+<p align="center">
+  <img src="docs/images/christmas.png" width="59%" alt="A snow globe with a snowman and a house in it, among lanterns with holes like snowflakes">
+  <img src="docs/images/cornell.png" width="39.3%" alt="The Cornell box, a room with a red wall, a green wall and two white blocks">
+</p>
 
 LumenTrace is a CPU ray tracer written in C++20. It grows one feature at
 a time, and each feature comes with tests that check it against results
@@ -12,7 +15,9 @@ cylinders and parallelograms placed by affine transforms. Surfaces are
 lit by ambient light, by point lights with sharp shadows and by area
 lights with soft ones. They can be mirrors or glass, and they can have
 holes. Images or checkerboards can cover them, and normal maps can make
-them look rough. The camera can blur what is out of focus.
+them look rough. The camera can blur what is out of focus. A path tracer,
+which made the pictures above, also follows the light that surfaces send to
+each other.
 
 ## Build
 
@@ -52,11 +57,11 @@ cmake --build build/web
 ## Render
 
 ```sh
-lumentrace --scene scenes/textures.json --width 960 --height 640 --pixel-samples 16 --output textures.png
 lumentrace --scene scenes/mirror.json --output mirror.png
 lumentrace --scene scenes/sphere.json --size 256 --output sphere.png
 lumentrace --scene scenes/primitives.json --integrator normals --width 640 --height 360 --output normals.png
-lumentrace --scene scenes/cornell.json --integrator path --pixel-samples 256 --sampler sobol --output cornell.png
+lumentrace --scene scenes/cornell.json --integrator path --size 800 --pixel-samples 1024 --sampler sobol --max-depth 10 --output cornell.png
+lumentrace --scene scenes/christmas.json --integrator path --width 1200 --height 800 --pixel-samples 1024 --sampler sobol --max-depth 10 --output christmas.png
 ```
 
 | Option | Meaning |
@@ -150,14 +155,23 @@ pixel (Owen scrambling, with the hash of Burley's "Practical Hash-based
 Owen Scrambling"). So one path alone is as random as before and the picture
 is the same in the end, with less noise for as many paths.
 
-The first command above makes the picture at the top of this page.
-[Pictures](#pictures) has more.
+The last two of the commands above make the pictures at the top of this page,
+which takes minutes. [Pictures](#pictures) has more.
 
 The exit status is 0 on success, 2 if the command line is wrong and 1 if
 anything else fails. The output file is written only after rendering
 succeeds.
 
 ## Pictures
+
+Images cover the wall, the globe and the can, and a checkerboard the floor. The
+mirror ball shows them once more.
+
+![A globe, a can with a label and a mirror ball on a chequered floor](docs/images/textures.png)
+
+```sh
+lumentrace --scene scenes/textures.json --width 960 --height 640 --pixel-samples 16 --output textures.png
+```
 
 Glass bends light and reflects some of it, the more the flatter the light
 meets it. Coloured glass takes more out of the light the thicker it is.
