@@ -66,6 +66,7 @@ add_library(lumentrace_core STATIC
     src/render/parallel.cpp
     src/render/path_integrator.cpp
     src/render/renderer.cpp
+    src/scene/bvh.cpp
     src/scene/camera.cpp
     src/scene/scene.cpp
     src/scene/shape.cpp
@@ -99,6 +100,7 @@ if(LUMENTRACE_BUILD_TESTS)
     enable_testing()
 
     add_executable(lumentrace_tests
+        tests/test_bvh.cpp
         tests/test_camera.cpp
         tests/test_cli.cpp
         tests/test_glass.cpp
