@@ -90,10 +90,10 @@ std::string textured(const std::string& texture, const std::string& key = "textu
 std::string texture_letters(const std::string& texture, double v, std::initializer_list<double> us)
 {
     const Scene scene = load_text(textured(texture));
-    REQUIRE(scene.objects.at(1).material.texture != nullptr);
+    REQUIRE(scene.objects().at(1).material.texture != nullptr);
     std::string letters;
     for (const double u : us) {
-        const Color color = scene.objects.at(1).material.texture->sample({u, v});
+        const Color color = scene.objects().at(1).material.texture->sample({u, v});
         letters += color.r > 0.99 ? (color.g > 0.99 ? 'w' : 'r') : (color.g > 0.99 ? 'g' : 'b');
     }
     return letters;
@@ -118,7 +118,7 @@ double distance(const std::string& shape, const std::string& steps, const Ray& r
         load_text(changed(R"({"shape": "cylinder", "material": "plain"})",
                           R"({"shape": ")" + shape + R"(", "material": "plain", "transform": )" +
                               steps + "}"));
-    const std::optional<Hit> hit = scene.objects.at(1).shape->intersect(ray, 0.0, 1000.0);
+    const std::optional<Hit> hit = scene.objects().at(1).shape->intersect(ray, 0.0, 1000.0);
     return hit ? hit->t : -1.0;
 }
 
@@ -142,9 +142,9 @@ TEST_CASE("scene file: every part of a file gets into the scene")
     CHECK_COLOR(scene.point_lights[0].intensity, 0.8, 0.7, 1.5);
     CHECK(nearly_equal(scene.point_lights[1].position, {-2, 6, 4}, 0.0));
 
-    REQUIRE(scene.objects.size() == 3);
+    REQUIRE(scene.objects().size() == 3);
     for (const std::size_t index : {std::size_t{0}, std::size_t{2}}) {
-        const Material& red = scene.objects[index].material;
+        const Material& red = scene.objects()[index].material;
         CHECK_COLOR(red.color, 0.9, 0.1, 0.2);
         CHECK_NEAR(red.ambient, 0.3, 0.0);
         CHECK_NEAR(red.diffuse, 0.7, 0.0);
@@ -157,7 +157,7 @@ TEST_CASE("scene file: every part of a file gets into the scene")
     // lies flat and faces up.
     const Ray down{{0.5, 9, 0.5}, {0, -1, 0}};
     const auto hit = [&](std::size_t index, const Ray& ray) {
-        const std::optional<Hit> found = scene.objects[index].shape->intersect(ray, 0.0, 100.0);
+        const std::optional<Hit> found = scene.objects()[index].shape->intersect(ray, 0.0, 100.0);
         REQUIRE(found.has_value());
         return *found;
     };
@@ -181,7 +181,7 @@ TEST_CASE("scene file: what is left out has a default")
     CHECK(scene.camera.generate_ray(0, 1).direction.y > 0.1);  // +y is up.
     CHECK_COLOR(scene.point_lights.at(0).intensity, 1, 1, 1);
 
-    const Material& plain = scene.objects.at(0).material;
+    const Material& plain = scene.objects().at(0).material;
     CHECK_COLOR(plain.color, 1, 1, 1);
     CHECK_NEAR(plain.ambient, 1.0, 0.0);
     CHECK_NEAR(plain.diffuse, 0.0, 0.0);
@@ -191,7 +191,7 @@ TEST_CASE("scene file: what is left out has a default")
 
     const Scene empty = load_text(R"({"version": 1, "objects": [],
         "camera": {"position": [0, 0, 5], "look_at": [0, 0, 0], "fov": 60}})");
-    CHECK(empty.objects.empty());
+    CHECK(empty.objects().empty());
     CHECK(empty.point_lights.empty());
 }
 
@@ -230,9 +230,9 @@ TEST_CASE("scene file: an area light is a light and an object")
 
     const Scene scene = load_text(text);
     CHECK(scene.point_lights.size() == 2);
-    REQUIRE(scene.objects.size() == 5);
+    REQUIRE(scene.objects().size() == 5);
     int emissive = 0;
-    for (const SceneObject& object : scene.objects) {
+    for (const SceneObject& object : scene.objects()) {
         emissive += object.material.is_emissive() ? 1 : 0;
     }
     CHECK(emissive == 2);
@@ -243,7 +243,7 @@ TEST_CASE("scene file: an area light is a light and an object")
         REQUIRE(point.has_value());
         return point->point;
     };
-    const SceneObject& light = scene.objects[0];
+    const SceneObject& light = scene.objects()[0];
     CHECK(nearly_equal(corner(light), {3, 0, 3}, 1e-12));
     CHECK_COLOR(light.material.emission, 0.5, 0.6, 0.7);
     REQUIRE(light.material.texture != nullptr);
@@ -252,7 +252,7 @@ TEST_CASE("scene file: an area light is a light and an object")
     // It faces down.
     CHECK(light.shape->intersect({{2.9, -1, 2.9}, {0, 1, 0}}, 0.0, 9.0)->front_face);
 
-    const SceneObject& plain = scene.objects[1];
+    const SceneObject& plain = scene.objects()[1];
     CHECK(nearly_equal(corner(plain), {1, 1, 0}, 0.0));
     CHECK_COLOR(plain.material.emission, 1, 1, 1);
     CHECK(plain.material.texture == nullptr);
@@ -262,13 +262,13 @@ TEST_CASE("scene file: a material can give off light")
 {
     const Scene scene =
         load_text(changed(R"("plain": {})", R"("plain": {"emission": [0.5, 1.5, 0]})"));
-    REQUIRE(scene.objects.size() == 3);
-    CHECK_COLOR(scene.objects[1].material.emission, 0.5, 1.5, 0);
-    CHECK(scene.objects[1].material.is_emissive());
-    CHECK(!scene.objects[0].material.is_emissive());
+    REQUIRE(scene.objects().size() == 3);
+    CHECK_COLOR(scene.objects()[1].material.emission, 0.5, 1.5, 0);
+    CHECK(scene.objects()[1].material.is_emissive());
+    CHECK(!scene.objects()[0].material.is_emissive());
 
     // Its object is a cylinder, which can be a light as any shape here can.
-    CHECK(scene.objects[1].shape->sample_surface(0.5, 0.5).has_value());
+    CHECK(scene.objects()[1].shape->sample_surface(0.5, 0.5).has_value());
 
     const std::string colors = "expected 3 numbers that are not negative";
     CHECK(error_after(R"("plain": {})", R"("plain": {"emission": [1, -1, 0]})") ==
@@ -312,7 +312,8 @@ TEST_CASE("scene file: each kind of step does what its name says")
 TEST_CASE("scene file: a material can be glass")
 {
     const auto load_plain = [](const std::string& plain) {
-        return load_text(changed(R"("plain": {})", R"("plain": )" + plain)).objects.at(1).material;
+        const Scene scene = load_text(changed(R"("plain": {})", R"("plain": )" + plain));
+        return scene.objects().at(1).material;
     };
     CHECK_NEAR(load_plain("{}").transparency, 0.0, 0.0);
     CHECK_NEAR(load_plain("{}").ior, 1.5, 0.0);
@@ -351,7 +352,7 @@ TEST_CASE("scene file: a checkerboard covers the objects that use it")
     CHECK(texture_letters(board, 0.75, {0.1, 0.5, 0.9}) == "brb");
 
     const Scene scene = load_text(textured(board));
-    CHECK(scene.objects.at(0).material.texture == nullptr);
+    CHECK(scene.objects().at(0).material.texture == nullptr);
 }
 
 TEST_CASE("scene file: an image covers the objects that use it")
@@ -375,7 +376,7 @@ TEST_CASE("scene file: an image can hold values and not colours")
     const auto value_with = [](const std::string& keys) {
         const Scene scene =
             load_text(textured(R"({"type": "image", "file": "gray.png")" + keys + "}"));
-        return scene.objects.at(1).material.texture->sample({0.5, 0.5}).r;
+        return scene.objects().at(1).material.texture->sample({0.5, 0.5}).r;
     };
     CHECK_NEAR(value_with(""), srgb_to_linear(188 / 255.0), 1e-12);
     CHECK_NEAR(value_with(R"(, "encoding": "srgb")"), srgb_to_linear(188 / 255.0), 1e-12);
@@ -387,11 +388,11 @@ TEST_CASE("scene file: a material can have holes")
     const std::string board =
         R"({"type": "checkerboard", "colors": [[1, 1, 1], [0.25, 0, 0]], "squares": [2, 1]})";
     const Scene scene = load_text(textured(board, "alpha_map"));
-    const Material& holes = scene.objects.at(1).material;
+    const Material& holes = scene.objects().at(1).material;
     CHECK(holes.texture == nullptr);
     CHECK_NEAR(holes.alpha_at({0.2, 0.5}), 1.0, 0.0);
     CHECK_NEAR(holes.alpha_at({0.7, 0.5}), 0.25, 0.0);
-    CHECK_NEAR(scene.objects.at(0).material.alpha_at({0.7, 0.5}), 1.0, 0.0);
+    CHECK_NEAR(scene.objects().at(0).material.alpha_at({0.7, 0.5}), 1.0, 0.0);
 
     CHECK(error_after(R"("plain": {})", R"("plain": {"alpha_map": "b"})") ==
           "materials.plain.alpha_map: there is no texture 'b'");
@@ -406,9 +407,9 @@ TEST_CASE("scene file: a material can have a normal map")
     const std::string board = R"({"type": "checkerboard", "squares": [1, 1],
                                   "colors": [[0.8, 0.5, 0.9], [0, 0, 0]]})";
     const Scene scene = load_text(textured(board, "normal_map"));
-    REQUIRE(scene.objects.at(1).material.normal_map != nullptr);
-    CHECK_COLOR(scene.objects.at(1).material.normal_map->sample({0.5, 0.5}), 0.8, 0.5, 0.9);
-    CHECK(scene.objects.at(0).material.normal_map == nullptr);
+    REQUIRE(scene.objects().at(1).material.normal_map != nullptr);
+    CHECK_COLOR(scene.objects().at(1).material.normal_map->sample({0.5, 0.5}), 0.8, 0.5, 0.9);
+    CHECK(scene.objects().at(0).material.normal_map == nullptr);
     CHECK(error_after(R"("plain": {})", R"("plain": {"normal_map": "b"})") ==
           "materials.plain.normal_map: there is no texture 'b'");
 }

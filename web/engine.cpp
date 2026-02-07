@@ -54,6 +54,7 @@ const lt::Scene& load(const std::string& text)
         std::filesystem::create_directories(folder);
         lt::write_file(scene_path, text);
         scene = lt::load_scene(scene_path);
+        scene->build_bvh();
         scene_text = text;
     }
     return *scene;

@@ -132,10 +132,12 @@ TEST_CASE("reference: every scene looks as it does in Blender")
         const Image reference = read_png(references / (name + ".png"), ColorEncoding::linear);
 
         const Method& method = limit->method;
+        Scene scene = load_scene(entry.path());
+        scene.build_bvh();
         const std::unique_ptr<Integrator> integrator =
             make_integrator(method.integrator, {.max_depth = max_depth});
         const std::filesystem::path ours = test::output_path("reference-" + name + ".png");
-        write_png(ours, render(load_scene(entry.path()), *integrator,
+        write_png(ours, render(scene, *integrator,
                                {.width = reference.width(),
                                 .height = reference.height(),
                                 .samples_per_pixel = method.samples_per_pixel,

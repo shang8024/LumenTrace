@@ -147,7 +147,7 @@ Color direct_lighting(const Scene& scene, const Hit& hit, Vec3 to_viewer, int li
     for (const PointLight& light : scene.point_lights) {
         total += shade_point_light(light, surface);
     }
-    for (const SceneObject& object : scene.objects) {
+    for (const SceneObject& object : scene.objects()) {
         if (object.material.is_emissive()) {
             total += shade_area_light(object, surface, light_samples, sampler);
         }

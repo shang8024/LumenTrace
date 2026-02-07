@@ -5,6 +5,7 @@
 #include "io/scene_file.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -24,6 +25,8 @@ constexpr int max_image_side = 4096;
 constexpr int max_ray_depth = 64;
 constexpr int max_samples = 65536;
 constexpr int max_threads = 256;
+
+constexpr std::array<std::string_view, 2> accelerator_names{"bvh", "none"};
 
 // Not called quoted: a call with a std::string would find std::quoted instead.
 std::string quote(std::string_view text)
@@ -141,6 +144,11 @@ constexpr Option option_table[] = {
          check_choice("strategy", path_strategy_names(), value);
          options.integrator_options.path_strategy = parse_path_strategy(value);
      }},
+    {"--accel",
+     [](CliOptions& options, std::string_view, std::string_view value) {
+         check_choice("accelerator", accelerator_names, value);
+         options.use_bvh = value == "bvh";
+     }},
     {"--threads",
      [](CliOptions& options, std::string_view name, std::string_view value) {
          options.render.threads = parse_integer(name, value, 1, max_threads);
@@ -179,6 +187,9 @@ std::string usage()
            "  --strategy NAME     How a path looks for light: " + join(path_strategy_names()) +
            "\n"
            "                      (default mis)\n"
+           "  --accel NAME        How to find what a ray hits: in a tree of boxes (bvh), or by\n"
+           "                      trying every object (none); the image is the same\n"
+           "                      (default bvh)\n"
            "  --threads N         Threads to render on (default: all the processor has)\n"
            "  --help              Show this message\n";
 }
@@ -244,7 +255,10 @@ int run_cli(std::span<const std::string_view> arguments, std::ostream& out, std:
             throw std::runtime_error("output folder does not exist: " + folder.string());
         }
 
-        const Scene scene = load_scene(options.scene);
+        Scene scene = load_scene(options.scene);
+        if (options.use_bvh) {
+            scene.build_bvh();
+        }
         const std::unique_ptr<Integrator> integrator =
             make_integrator(options.integrator, options.integrator_options);
         err << "Rendering scene " << quote(options.scene) << " at " << options.render.width

@@ -18,6 +18,7 @@ struct CliOptions {
     std::filesystem::path output;
     std::string integrator = "whitted";
     IntegratorOptions integrator_options;
+    bool use_bvh = true;  // See Scene::build_bvh.
 
     RenderOptions render;  // By default it has as many threads as the processor runs.
 };

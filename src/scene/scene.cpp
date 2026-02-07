@@ -1,9 +1,19 @@
 #include "scene/scene.h"
 
+#include "core/box.h"
+
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <utility>
 
 namespace lt {
+namespace {
+
+// With fewer objects than this a tree takes longer than to try them all.
+constexpr std::size_t min_bvh_objects = 8;
+
+}  // namespace
 
 void Material::apply_normal_map(Hit& hit) const
 {
@@ -32,7 +42,8 @@ void Material::apply_normal_map(Hit& hit) const
 
 void Scene::add_object(std::unique_ptr<Shape> shape, Material material)
 {
-    objects.push_back({std::move(shape), std::move(material)});
+    objects_.push_back({std::move(shape), std::move(material)});
+    bvh_.reset();
 }
 
 void Scene::add_area_light(const Transform& object_to_world, Color intensity,
@@ -42,18 +53,51 @@ void Scene::add_area_light(const Transform& object_to_world, Color intensity,
                Material{.ambient = 0.0, .emission = intensity, .texture = std::move(texture)});
 }
 
+void Scene::build_bvh()
+{
+    if (objects_.size() < min_bvh_objects) {
+        return;
+    }
+    std::vector<Box> boxes;
+    boxes.reserve(objects_.size());
+    for (const SceneObject& object : objects_) {
+        boxes.push_back(object.shape->bounds());
+    }
+    bvh_.emplace(boxes);
+}
+
+template <typename TryObject>
+void Scene::search(const Ray& ray, double t_min, double t_max, TryObject try_object) const
+{
+    if (bvh_) {
+        bvh_->search(ray, t_min, t_max,
+                     [&](std::size_t number) { return try_object(objects_[number]); });
+        return;
+    }
+    for (const SceneObject& object : objects_) {
+        if (try_object(object) < t_min) {
+            return;
+        }
+    }
+}
+
 std::optional<Hit> Scene::closest_hit(const Ray& ray, double t_min, double t_max) const
 {
     const SceneObject* closest = nullptr;
     Crossing crossing;
-    for (const SceneObject& object : objects) {
-        // Shrink the search range so later objects must be nearer to count.
-        if (const auto nearer = object.shape->find_crossing(ray, t_min, t_max)) {
+    search(ray, t_min, t_max, [&](const SceneObject& object) {
+        // Shrink the search range, so that the next object must be nearer to count. Just as
+        // near is enough for one that was added before. So the order of the objects in the
+        // tree makes no difference.
+        const bool was_before = closest && &object < closest;
+        const double limit = was_before ? std::nextafter(t_max, infinity) : t_max;
+        if (const auto nearer = object.shape->find_crossing(ray, t_min, limit)) {
             closest = &object;
             crossing = *nearer;
             t_max = nearer->t;
         }
-    }
+        return t_max;
+    });
     if (!closest) {
         return std::nullopt;
     }
@@ -67,20 +111,21 @@ std::optional<Hit> Scene::closest_hit(const Ray& ray, double t_min, double t_max
 double Scene::visibility(const Ray& ray, double t_min, double t_max) const
 {
     double share = 1.0;
-    for (const SceneObject& object : objects) {
+    search(ray, t_min, t_max, [&](const SceneObject& object) {
         // What gets past one hit can meet the same object again.
         double start = t_min;
         while (const auto crossing = object.shape->find_crossing(ray, start, t_max)) {
-            if (!object.material.alpha_map) {
-                return 0.0;
-            }
-            share *= 1.0 - object.material.alpha_at(object.shape->hit_at(ray, *crossing).uv);
+            const Material& material = object.material;
+            share *= material.alpha_map
+                         ? 1.0 - material.alpha_at(object.shape->hit_at(ray, *crossing).uv)
+                         : 0.0;
             if (share == 0.0) {
-                return 0.0;
+                return -infinity;
             }
             start = crossing->t;
         }
-    }
+        return t_max;
+    });
     return share;
 }
 

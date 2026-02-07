@@ -3,6 +3,7 @@
 #include "core/ray.h"
 #include "core/transform.h"
 #include "core/vec.h"
+#include "scene/bvh.h"
 #include "scene/camera.h"
 #include "scene/shape.h"
 #include "scene/texture.h"
@@ -78,13 +79,16 @@ struct SceneObject {
     Material material;
 };
 
-struct Scene {
+class Scene {
+public:
     Camera camera;
     Color background;  // Seen where a ray leaves the scene.
     Color ambient_light{1.0, 1.0, 1.0};
-    std::vector<SceneObject> objects;
     std::vector<PointLight> point_lights;
 
+    const std::vector<SceneObject>& objects() const { return objects_; }
+
+    // This takes away the tree of build_bvh.
     void add_object(std::unique_ptr<Shape> shape, Material material = {});
 
     // Add an area light: a Quad with this transform whose front gives off light and whose
@@ -93,13 +97,28 @@ struct Scene {
     void add_area_light(const Transform& object_to_world, Color intensity = {1.0, 1.0, 1.0},
                         std::shared_ptr<const Texture> texture = {});
 
-    // The nearest hit on any object with t_min < t < t_max. It has the object's material,
-    // and its shading normal has been turned by the material's normal map.
+    // Put the objects into a tree (see Bvh), so that a ray is tried on few of them instead
+    // of on all. What it hits stays the same. Without more than a few objects this does
+    // nothing, as it takes less time to try them all.
+    void build_bvh();
+
+    // The nearest hit on any object with t_min < t < t_max. Of two in the same place, it is
+    // the one on the object that was added first. It has the object's material, and its
+    // shading normal has been turned by the material's normal map.
     std::optional<Hit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 
     // The share of light that gets past everything hit with t_min < t < t_max. Stops at
     // the first hit that lets nothing through, so it is cheaper than closest_hit.
     double visibility(const Ray& ray, double t_min, double t_max) const;
+
+private:
+    // Calls try_object(object) for the objects that the ray may hit. It returns t_max as
+    // the try_item of Bvh::search does.
+    template <typename TryObject>
+    void search(const Ray& ray, double t_min, double t_max, TryObject try_object) const;
+
+    std::vector<SceneObject> objects_;
+    std::optional<Bvh> bvh_;
 };
 
 }  // namespace lt

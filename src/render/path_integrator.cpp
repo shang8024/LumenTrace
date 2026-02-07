@@ -121,7 +121,7 @@ std::size_t count_lamps(const Scene& scene, bool objects_too)
     std::size_t lamps = scene.point_lights.size();
     if (objects_too) {
         lamps += static_cast<std::size_t>(
-            std::count_if(scene.objects.begin(), scene.objects.end(), is_lamp));
+            std::count_if(scene.objects().begin(), scene.objects().end(), is_lamp));
     }
     return lamps;
 }
@@ -191,7 +191,7 @@ Color lit_by_one_lamp(const Scene& scene, const Hit& hit, const Scattering& surf
     } else {
         chosen -= points;
         std::optional<SeenLamp> point;
-        for (const SceneObject& object : scene.objects) {
+        for (const SceneObject& object : scene.objects()) {
             if (is_lamp(object) && chosen-- == 0) {
                 point = point_of_lamp(object, hit.point, sampler);
                 break;

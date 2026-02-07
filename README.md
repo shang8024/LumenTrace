@@ -77,6 +77,7 @@ lumentrace --scene scenes/christmas.json --integrator path --width 1200 --height
 | `--integrator NAME` | Lighting method: `ambient`, `normals`, `whitted` (default) or `path` |
 | `--max-depth N` | How many mirrors and glass surfaces in a row a ray can go on from with `whitted`, from 0 to 64. 0 turns mirrors and glass off. With `path`, how many surfaces of any kind a path can bounce off. The default is 5 |
 | `--strategy NAME` | How `path` looks for light from a surface. With `uniform` a path goes on in any direction. With `cosine` it goes on more often near the normal, and for a highlight near the mirror direction, which gives less noise. `lights` does the same and also looks straight at a lamp from each surface, which gives far less noise when lamps are small. `mis` (default) lets a lamp count both where a surface looks at it and where a path runs into it, each where it does well |
+| `--accel NAME` | How to find what a ray hits. `bvh` (default) looks for it in a [tree of boxes](#speed), and `none` tries every object, which takes longer when there are many. The image is the same |
 | `--threads N` | How many threads render the image, from 1 to 256. The image is the same with any number. The default is as many as the processor runs at once |
 | `--help` | Shows the options |
 
@@ -244,6 +245,14 @@ The processor has 6 fast cores and 8 slower ones, and each fast core runs two
 threads. So the speed-up follows the number of threads up to 6, and grows more
 slowly from there.
 
+A scene with more than a few objects gets a bounding volume hierarchy (BVH), a
+tree of boxes. Each box holds the two below it, down to boxes around single
+objects. A ray that misses a box misses all that is in it, so it needs to be
+tried on only a few of the objects. Where to split a box in two is decided by
+the surface area heuristic: the larger the surface of a box, the more rays enter
+it, so a large box should have few objects in it. The tree cuts the time for
+`christmas`, which has 121 objects, to a third.
+
 ## Scene files
 
 A scene file is a JSON file. It describes what there is to see, and the
@@ -314,6 +323,10 @@ A unit test checks one function.
   the field of view and the aspect ratio one at a time.
 - More than 300,000 rays are sent off the surfaces of a sphere, a cylinder
   and a square, and none may hit the surface it starts from.
+- A shape must fill the box around it and stay inside, however it is placed.
+  The tree of these boxes must find all that a ray goes through, also when the
+  boxes are flat, all in one place or of very different sizes. A ray must hit
+  the same with the tree as without.
 - The points that are spread over a shape when it is a light must lie
   where a ray meets the shape, and be as close together as its area says,
   also when the shape is stretched unevenly.
@@ -449,8 +462,8 @@ debug build would take minutes to render the scenes.
 
 | Folder | Contents |
 | --- | --- |
-| `src/core` | Vectors, colours, rays, affine transforms, the laws of refraction, random numbers and sample patterns, and the image buffer with the sRGB curve |
-| `src/scene` | The `Shape` interface and the shapes (sphere, cylinder and quad), textures, the camera, materials, lights and the scene |
+| `src/core` | Vectors, colours, rays, boxes, affine transforms, the laws of refraction, random numbers and sample patterns, and the image buffer with the sRGB curve |
+| `src/scene` | The `Shape` interface and the shapes (sphere, cylinder and quad), the tree that finds what a ray hits, textures, the camera, materials, lights and the scene |
 | `src/render` | Shading, the integrators and the render loop, which runs on several threads |
 | `src/io` | Image files and scene files |
 | `src/cli.*`, `src/main.cpp` | The command line |

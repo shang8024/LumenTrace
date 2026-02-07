@@ -400,7 +400,8 @@ TEST_CASE("area light: a round lamp lights a point with the part that faces it")
     check_nearly_equal(probe.color(), {0.4995, 0.24975, 0.124875}, 2e-3);
 
     // An upright can shows it the lower cap, which is 1/6 of its surface.
-    probe.scene.objects.clear();
+    probe.scene = {};
+    probe.scene.ambient_light = {0, 0, 0};
     probe.scene.add_object(std::make_unique<Cylinder>(Transform::translate({0, 1000, 0})),
                            glowing);
     check_nearly_equal(probe.color(), {1.0 / 6.0, 0.5 / 6.0, 0.25 / 6.0}, 2e-3);
@@ -412,7 +413,7 @@ TEST_CASE("area light: it shines from its front")
     probe.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.5};
     const Transform facing_down = lamp_above(1000, 1);
     const auto lit_by = [&](const Transform& object_to_world) {
-        probe.scene.objects.clear();
+        probe.scene = {};
         probe.scene.add_area_light(object_to_world);
         return probe.color();
     };
@@ -475,9 +476,9 @@ TEST_CASE("area light: a panel shows its colours on its front")
     scene.add_area_light(
         Transform::translate({0, 0, -2}), {0.5, 1.0, 1.5},
         std::make_shared<CheckerTexture>(Color{1, 1, 0}, Color{0, 1, 1}, 2, 1));
-    REQUIRE(scene.objects.size() == 1);
-    CHECK(scene.objects[0].material.is_emissive());
-    CHECK_COLOR(scene.objects[0].material.emission, 0.5, 1.0, 1.5);
+    REQUIRE(scene.objects().size() == 1);
+    CHECK(scene.objects()[0].material.is_emissive());
+    CHECK_COLOR(scene.objects()[0].material.emission, 0.5, 1.0, 1.5);
 
     // What a ray along the z axis sees.
     const auto seen = [&](double x, double z, double direction) {
@@ -507,7 +508,7 @@ TEST_CASE("area light: an object in the same place does not block it")
                 Transform::rotate_z(degrees) * lamp_above(height, 0.3 * height);
             for (const Vec3 point : {Vec3{0, 0, 0}, Vec3{0.3, 0, 0.1}, Vec3{90, 0, 200}}) {
                 probe.hit.point = point;
-                probe.scene.objects.clear();
+                probe.scene = {};
                 probe.scene.add_area_light(object_to_world);
                 const Color alone = probe.color();
                 CHECK(alone.r > 0.0);

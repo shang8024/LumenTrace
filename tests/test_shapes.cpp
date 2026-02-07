@@ -835,7 +835,7 @@ TEST_CASE("scene: the nearest object wins in either order")
 {
     for (const bool sphere_first : {true, false}) {
         const Scene scene = sphere_before_quad(sphere_first);
-        const SceneObject& sphere = scene.objects[sphere_first ? 0 : 1];
+        const SceneObject& sphere = scene.objects()[sphere_first ? 0 : 1];
 
         const std::optional<Hit> hit = scene.closest_hit({{0, 0, 0}, {0, 0, 1}}, 0.0, 10.0);
         REQUIRE(hit.has_value());
@@ -855,7 +855,7 @@ TEST_CASE("scene: hits outside the search range do not count")
     // Past both sides of the sphere, only the quad is left.
     const std::optional<Hit> beyond = scene.closest_hit(ray, 4.5, 10.0);
     REQUIRE(beyond.has_value());
-    CHECK(beyond->material == &scene.objects[1].material);
+    CHECK(beyond->material == &scene.objects()[1].material);
     CHECK_NEAR(beyond->t, 5.0, 1e-12);
 }
 

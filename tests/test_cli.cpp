@@ -92,6 +92,7 @@ TEST_CASE("cli: a scene and an output file are enough")
     CHECK(options.integrator_options.path_strategy == PathStrategy::mis);
     CHECK(options.render.pattern == SamplePattern::jittered);
     CHECK(options.render.seed == 0u);
+    CHECK(options.use_bvh);
     CHECK(options.render.threads == hardware_threads());
 }
 
@@ -237,6 +238,17 @@ TEST_CASE("cli: the sampler is one of four")
     CHECK(sampler("sobol") == SamplePattern::sobol);
     CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--sampler", "best"}) ==
           "unknown sampler 'best'; choose one of: grid, jittered, random, sobol");
+}
+
+TEST_CASE("cli: rays find what they hit with or without a tree")
+{
+    const auto use_bvh = [](std::string_view name) {
+        return parse({"--scene", "sphere.json", "--output", "a.png", "--accel", name}).use_bvh;
+    };
+    CHECK(use_bvh("bvh"));
+    CHECK(!use_bvh("none"));
+    CHECK(usage_error({"--scene", "sphere.json", "--output", "a.png", "--accel", "best"}) ==
+          "unknown accelerator 'best'; choose one of: bvh, none");
 }
 
 TEST_CASE("cli: the seed must be a whole number that is not negative")

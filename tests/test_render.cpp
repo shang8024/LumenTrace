@@ -100,7 +100,7 @@ int lit_pixels_in_row(const Image& image, int y)
 bool lights_paths(const Scene& scene)
 {
     return is_lit(scene.background) || !scene.point_lights.empty() ||
-           std::any_of(scene.objects.begin(), scene.objects.end(),
+           std::any_of(scene.objects().begin(), scene.objects().end(),
                        [](const SceneObject& object) { return object.material.is_emissive(); });
 }
 
