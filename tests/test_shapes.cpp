@@ -4,6 +4,7 @@
 #include "core/transform.h"
 #include "scene/scene.h"
 #include "scene/shape.h"
+#include "scene/texture.h"
 
 #include <cmath>
 #include <memory>
@@ -857,6 +858,41 @@ TEST_CASE("scene: hits outside the search range do not count")
     REQUIRE(beyond.has_value());
     CHECK(beyond->material == &scene.objects()[1].material);
     CHECK_NEAR(beyond->t, 5.0, 1e-12);
+}
+
+TEST_CASE("scene: an object that gives off light is a lamp")
+{
+    const Color emission{4, 2, 1};
+    Scene scene;
+    scene.add_object(std::make_unique<Sphere>(Vec3{1, 2, 3}, 0.5));
+    scene.add_object(std::make_unique<Sphere>(Vec3{1, 2, 3}, 0.5), Material{.emission = emission});
+    scene.add_area_light(Transform::translate({0, 5, 0}) * Transform::scale({2, 3, 1}), emission);
+    REQUIRE(scene.lamps().size() == 2);
+
+    // From every side a ball looks like a disk of area pi * 0.5^2.
+    const Lamp& ball = scene.lamps()[0];
+    CHECK(ball.object == 1);
+    CHECK(nearly_equal(ball.center, {1, 2, 3}, 1e-6));
+    CHECK(ball.radius >= 0.5);
+    CHECK(nearly_equal(ball.intensity, emission * (0.25 * std::numbers::pi), 1e-9));
+
+    // A panel of area 4 * 6 looks smaller from the side, and has no light behind it. Over all
+    // directions that makes a quarter of its area.
+    const Lamp& panel = scene.lamps()[1];
+    CHECK(panel.object == 2);
+    CHECK(nearly_equal(panel.center, {0, 5, 0}, 1e-6));
+    CHECK(panel.radius >= std::sqrt(13.0));
+    CHECK(nearly_equal(panel.intensity, emission * 6.0, 1e-9));
+
+    // Half of this one is black, and a quarter of it is there only in part.
+    scene.add_object(
+        std::make_unique<Quad>(Transform{}),
+        Material{.emission = emission,
+                 .texture = std::make_shared<CheckerTexture>(Color{}, Color{1, 0.5, 0.25}, 4, 4),
+                 .alpha_map = std::make_shared<CheckerTexture>(Color{0.5, 0, 0}, Color{1, 1, 1}, 2,
+                                                               2)});
+    REQUIRE(scene.lamps().size() == 3);
+    CHECK(nearly_equal(scene.lamps()[2].intensity, Color{4, 1, 0.25} * (0.5 * 0.75), 1e-9));
 }
 
 TEST_CASE("scene: anything in the range blocks a ray")

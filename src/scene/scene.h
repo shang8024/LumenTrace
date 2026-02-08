@@ -9,6 +9,7 @@
 #include "scene/texture.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -79,6 +80,21 @@ struct SceneObject {
     Material material;
 };
 
+// An object that is a lamp: it gives off light, and its shape has Shape::sample_surface. This
+// is what it is like as a point light, which is enough to say roughly how much it lights a
+// place.
+struct Lamp {
+    std::size_t object = 0;  // Its number among Scene::objects().
+
+    // A ball that holds the lamp.
+    Vec3 center;
+    double radius = 0.0;
+
+    // As PointLight::intensity is to the path tracer: the light in one direction, on average
+    // over all directions.
+    Color intensity;
+};
+
 class Scene {
 public:
     Camera camera;
@@ -87,6 +103,9 @@ public:
     std::vector<PointLight> point_lights;
 
     const std::vector<SceneObject>& objects() const { return objects_; }
+
+    // The objects that are lamps.
+    const std::vector<Lamp>& lamps() const { return lamps_; }
 
     // This takes away the tree of build_bvh.
     void add_object(std::unique_ptr<Shape> shape, Material material = {});
@@ -118,6 +137,7 @@ private:
     void search(const Ray& ray, double t_min, double t_max, TryObject try_object) const;
 
     std::vector<SceneObject> objects_;
+    std::vector<Lamp> lamps_;
     std::optional<Bvh> bvh_;
 };
 

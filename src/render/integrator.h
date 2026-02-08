@@ -111,10 +111,11 @@ private:
 // Where the surface has a hole, a path goes through.
 //
 // No path runs into a point light. So each surface that scatters a path looks straight at
-// one of them, which chance picks, and counts it for all of them, unless something is in
-// the way. With PathStrategy::lights the objects that give off light are among those it
-// picks from, if their shapes can be sampled. The light of such an object then counts
-// there, and not again when the path runs into the object next.
+// one of them, and counts it for all of them, unless something is in the way. Chance picks
+// it, and the brighter a light seems to make the surface, the more often. With
+// PathStrategy::lights the objects that give off light are among those it picks from, if
+// their shapes can be sampled. The light of such an object then counts there, and not again
+// when the path runs into the object next.
 //
 // Aiming works well for a small lamp, which few paths run into. It works badly for a lamp
 // that is close by or that a narrow highlight shows: there a path that runs into the lamp

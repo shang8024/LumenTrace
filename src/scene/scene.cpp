@@ -13,6 +13,28 @@ namespace {
 // With fewer objects than this a tree takes longer than to try them all.
 constexpr std::size_t min_bvh_objects = 8;
 
+Lamp make_lamp(const Shape& shape, const Material& material, std::size_t object)
+{
+    // Each of these points stands for a patch of the surface, 1 / density large. Seen from
+    // straight in front it has its emission times its area for an intensity. From the side it
+    // has less, and from behind none, which makes a quarter on average over all directions.
+    constexpr int side = 16;
+    Color total;
+    for (int row = 0; row < side; ++row) {
+        for (int column = 0; column < side; ++column) {
+            const SurfacePoint point =
+                *shape.sample_surface((column + 0.5) / side, (row + 0.5) / side);
+            total += material.emission_at(point.uv) *
+                     (material.alpha_at(point.uv) / point.density);
+        }
+    }
+    const Box box = shape.bounds();
+    return {.object = object,
+            .center = box.center(),
+            .radius = 0.5 * length(box.high - box.low),
+            .intensity = total * (0.25 / (side * side))};
+}
+
 }  // namespace
 
 void Material::apply_normal_map(Hit& hit) const
@@ -42,6 +64,9 @@ void Material::apply_normal_map(Hit& hit) const
 
 void Scene::add_object(std::unique_ptr<Shape> shape, Material material)
 {
+    if (material.is_emissive() && shape->can_be_sampled()) {
+        lamps_.push_back(make_lamp(*shape, material, objects_.size()));
+    }
     objects_.push_back({std::move(shape), std::move(material)});
     bvh_.reset();
 }

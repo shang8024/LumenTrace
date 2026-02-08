@@ -94,8 +94,7 @@ Color shade_point_light(const PointLight& light, const ShadingPoint& surface)
     return light.intensity * (diffuse + Color{specular, specular, specular}) * visibility;
 }
 
-// The same for an object that gives off light. Each sample of its surface is a small
-// lamp.
+// The same for an object that is a lamp. Each sample of its surface is a small lamp.
 Color shade_area_light(const SceneObject& light, const ShadingPoint& surface, int samples,
                        Sampler& sampler)
 {
@@ -104,21 +103,17 @@ Color shade_area_light(const SceneObject& light, const ShadingPoint& surface, in
 
     Color total;
     sampler.sample_unit_square(grid_side(samples), [&](double u, double v) {
-        const std::optional<SurfacePoint> sample = light.shape->sample_surface(u, v);
-        if (!sample) {
-            return;
-        }
-
         // Only the front shines.
-        const Vec3 outward = surface.point - sample->point;
-        if (!(dot(sample->normal, outward) > 0.0)) {
+        const SurfacePoint sample = *light.shape->sample_surface(u, v);
+        const Vec3 outward = surface.point - sample.point;
+        if (!(dot(sample.normal, outward) > 0.0)) {
             return;
         }
 
         // The lamp is in front of the light's own surface, which would block it.
-        const Vec3 position = spawn_ray(sample->point, sample->normal, outward).origin;
+        const Vec3 position = spawn_ray(sample.point, sample.normal, outward).origin;
         const Color filter =
-            material.texture ? material.texture->sample(sample->uv) : Color{1.0, 1.0, 1.0};
+            material.texture ? material.texture->sample(sample.uv) : Color{1.0, 1.0, 1.0};
         total += shade_point_light(PointLight{position, intensity * filter}, surface);
     });
     return total;
@@ -147,10 +142,8 @@ Color direct_lighting(const Scene& scene, const Hit& hit, Vec3 to_viewer, int li
     for (const PointLight& light : scene.point_lights) {
         total += shade_point_light(light, surface);
     }
-    for (const SceneObject& object : scene.objects()) {
-        if (object.material.is_emissive()) {
-            total += shade_area_light(object, surface, light_samples, sampler);
-        }
+    for (const Lamp& lamp : scene.lamps()) {
+        total += shade_area_light(scene.objects()[lamp.object], surface, light_samples, sampler);
     }
     return total;
 }

@@ -622,6 +622,94 @@ TEST_CASE("path: each of several point lights counts")
     }
 }
 
+TEST_CASE("path: a surface aims more often at the lamps that make it bright")
+{
+    // Eleven lamps over a white floor. One of them makes it 0.9 bright, and each of the
+    // others 0.01. A path looks for one lamp only. If it picked any of them as often, it
+    // would see 11 * 0.9 once in eleven times and next to nothing otherwise, so paths would
+    // be 2.8 apart. When it picks each as often as it counts, every path sees 1. One pick in
+    // ten is of any lamp, which leaves paths 0.21 apart.
+    const double pi = std::numbers::pi;
+    const auto lamp_place = [](int i) {
+        return leaning(12.0 * i - 60.0) * (i == 4 ? 0.7 : 1.0 + 0.3 * i);
+    };
+    const auto brightness = [](int i) { return i == 4 ? 0.9 : 0.01; };
+
+    // A point light makes the floor as bright as its intensity / pi * cos t / d^2.
+    Scene points = scene_with_floor(Material{.diffuse = 1.0});
+    for (int i = 0; i <= 10; ++i) {
+        const Vec3 place = lamp_place(i);
+        const double squared = dot(place, place);
+        const double intensity = brightness(i) * pi * squared * std::sqrt(squared) / place.y;
+        points.point_lights.push_back({place, {intensity, intensity, intensity}});
+    }
+    for (const PathStrategy strategy : every_strategy) {
+        const Estimate seen = estimate(PathIntegrator{5, strategy}, points, from_above);
+        check_mean(seen, {1, 1, 1});
+        CHECK_NEAR(seen.deviation.r, 0.21, 0.01);
+    }
+
+    // A ball of radius r makes it as bright as its emission * cos t * (r / d)^2. A point on it
+    // that a path aims at can be on its far side, so paths are farther apart.
+    Scene balls = scene_with_floor(Material{.diffuse = 1.0});
+    for (int i = 0; i <= 10; ++i) {
+        const Vec3 place = lamp_place(i);
+        const double emission =
+            brightness(i) * dot(place, place) * length(place) / (place.y * 0.01 * 0.01);
+        balls.add_object(std::make_unique<Sphere>(place, 0.01),
+                         Material{.emission = {emission, emission, emission}});
+    }
+    for (const PathStrategy strategy : {PathStrategy::lights, PathStrategy::mis}) {
+        const Estimate seen = estimate(PathIntegrator{1, strategy}, balls, from_above);
+        check_mean(seen, {1, 1, 1});
+        CHECK(seen.deviation.r < 1.5);
+    }
+
+    // Lamps under the floor have no chance but the one pick in ten. The one lamp over it makes
+    // it 1 bright. Without the others every path would see that.
+    Scene hidden = scene_with_floor(Material{.diffuse = 1.0});
+    for (int i = 0; i < 10; ++i) {
+        hidden.point_lights.push_back({leaning(12.0 * i - 60.0) * -0.5, {50, 50, 50}});
+    }
+    hidden.point_lights.push_back({{0, 1, 0}, {pi, pi, pi}});
+    for (const PathStrategy strategy : every_strategy) {
+        const Estimate seen = estimate(PathIntegrator{5, strategy}, hidden, from_above);
+        check_mean(seen, {1, 1, 1});
+        CHECK(seen.deviation.r < 0.35);
+    }
+}
+
+TEST_CASE("path: a lamp counts as much however seldom it is picked")
+{
+    // Lamps over a floor that a path has reason to overlook. One is a checkerboard that seems
+    // to be all black, as its white squares lie between the points where the scene looks at
+    // it. One is a ball that is nearly all under the floor. And a bright point light is behind
+    // a screen. No formula says how bright the floor is, but paths that aim at the lamps and
+    // paths that find them by chance must agree on it.
+    Scene scene = scene_with_floor(floor_material);
+    scene.add_object(
+        std::make_unique<Quad>(Transform::translate({-1, 1, 0}) * Transform::rotate_x(90) *
+                               Transform::scale(0.7)),
+        Material{.emission = {3, 3, 3},
+                 .texture = std::make_shared<CheckerTexture>(Color{}, Color{1, 1, 1}, 32, 32)});
+    REQUIRE(scene.lamps().size() == 1);
+    CHECK_COLOR(scene.lamps()[0].intensity, 0, 0, 0);
+    scene.add_object(std::make_unique<Sphere>(Vec3{1.5, -0.6, 0}, 0.9),
+                     Material{.emission = {8, 8, 8}});
+    scene.point_lights.push_back({{0, 1, 0.5}, {90, 90, 90}});
+    scene.add_object(std::make_unique<Quad>(Transform::translate({0, 0.8, 0.4}) *
+                                            Transform::rotate_x(90) * Transform::scale(0.3)));
+
+    const Estimate found =
+        estimate(PathIntegrator{1, PathStrategy::cosine}, scene, from_the_side);
+    const Estimate aimed =
+        estimate(PathIntegrator{1, PathStrategy::lights}, scene, from_the_side);
+    const Estimate shared = estimate(PathIntegrator{1, PathStrategy::mis}, scene, from_the_side);
+    CHECK(found.mean.r > 0.1);
+    check_same_mean(found, aimed);
+    check_same_mean(found, shared);
+}
+
 TEST_CASE("path: what is between a surface and a lamp shades the surface")
 {
     // A square halfway between a white floor and a lamp 2 above it. The viewer looks past

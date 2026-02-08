@@ -134,6 +134,12 @@ same in the end, with far less noise when lamps are small. Light that
 reaches a surface by way of a mirror or through glass still comes only with
 the paths that run into the lamp.
 
+When there are several lamps, the brighter a lamp seems to make a surface,
+the more often the surface picks it. That goes by the lamp's strength, its
+distance and the angle its light comes from. In `christmas`, which has
+eleven lamps, the picture has as little noise as with six times as many
+paths that pick each lamp as often as any other.
+
 Neither way to find a lamp is good everywhere. Right next to a lamp, the
 point that a surface aims at can be very close, a few paths bring back far
 too much light, and they show as bright specks. And a narrow highlight
@@ -364,7 +370,8 @@ A unit test checks one function.
   from the front. A lamp must count once: in a room with mirrors, behind
   clear glass, and when its shape cannot be aimed at. Paths that aim at a
   small lamp must be far closer to each other than paths that find it by
-  chance. When both ways to find a lamp share its light, paths must be far
+  chance, and so must paths that aim at the bright ones among many lamps more
+  often. When both ways to find a lamp share its light, paths must be far
   closer to each other than with the worse way alone, and what the sharing
   costs against the better way must be a small part of the light itself:
   for a small lamp, for a large lamp in a narrow highlight, and for a lamp
@@ -422,7 +429,7 @@ one pixel of their mean colour.
 
 | Scene | Mean difference | Pixels more than 0.05 off |
 | --- | ---: | ---: |
-| `christmas` | 0.0080 | 0.08% |
+| `christmas` | 0.0040 | none |
 | `cornell` | 0.0026 | none |
 | `sphere` | 0.0001 | 0.04% |
 | `shapes` | 0.0001 | 0.03% |
@@ -444,9 +451,9 @@ Most of what the table shows is noise, because both programs send random
 rays, and the edges of balls and cylinders, which Blender draws as meshes with
 256 faces around. In `cornell` it is noise alone: it shrinks as either program
 follows more paths, and over the whole picture the two are equally bright to
-within 0.02%. `christmas` has more noise, because a path there has eleven lamps
-to choose from. With 4096 paths for each pixel its difference is 0.0028. In two
-places the programs go different ways:
+within 0.02%. `christmas` has more noise, because much of its light comes through
+glass, where no path can aim at a lamp. With 4096 paths for each pixel its
+difference is 0.0023. In two places the programs go different ways:
 
 - Blender dims light that grazes a surface with a normal map, which softens
   the edge where such a surface turns away from the light. This program does
