@@ -259,6 +259,18 @@ the surface area heuristic: the larger the surface of a box, the more rays enter
 it, so a large box should have few objects in it. The tree cuts the time for
 `christmas`, which has 121 objects, to a third.
 
+The more objects there are, the more it helps. `lumentrace_bench_bvh`, which is
+built along with the program, measures how long a picture of 64 by 64 pixels
+takes on one thread. It shows balls all over a cube:
+
+| Balls | Without the tree | With the tree | Speed-up |
+| ---: | ---: | ---: | ---: |
+| 10 | 1.7 ms | 0.9 ms | 2.0 |
+| 100 | 17.5 ms | 3.0 ms | 5.8 |
+| 1,000 | 271 ms | 8.5 ms | 32 |
+| 10,000 | 3.5 s | 17.4 ms | 204 |
+| 100,000 | 43.3 s | 29.1 ms | 1,490 |
+
 ## Scene files
 
 A scene file is a JSON file. It describes what there is to see, and the
@@ -476,6 +488,7 @@ debug build would take minutes to render the scenes.
 | `src/cli.*`, `src/main.cpp` | The command line |
 | `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
+| `bench` | Programs that measure the renderer |
 | `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures |
 | `cmake` | The libraries the build downloads |
 | `docs` | The pictures on this page |
