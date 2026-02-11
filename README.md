@@ -490,7 +490,6 @@ debug build would take minutes to render the scenes.
 | `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
 | `bench` | Programs that measure the renderer |
 | `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures |
-| `cmake` | The libraries the build downloads |
 | `docs` | The pictures on this page |
 
 Everything except `main` is in the library `lumentrace_core`, so the
