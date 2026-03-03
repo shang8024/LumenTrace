@@ -1,7 +1,9 @@
 // Measures how much sooner a picture is done with the tree that finds what a ray hits (see
 // Bvh):
 //
-//     lumentrace_bench_bvh
+//     lumentrace_benchmark_bvh
+//
+// The build makes it with -DLUMENTRACE_BUILD_BENCHMARKS=ON.
 //
 // It renders scenes with more and more objects, with the tree and without, on one thread. The
 // last scene takes a minute or two without it.

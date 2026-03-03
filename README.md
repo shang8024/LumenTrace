@@ -259,9 +259,9 @@ the surface area heuristic: the larger the surface of a box, the more rays enter
 it, so a large box should have few objects in it. The tree cuts the time for
 `christmas`, which has 121 objects, to a third.
 
-The more objects there are, the more it helps. `lumentrace_bench_bvh`, which is
-built along with the program, measures how long a picture of 64 by 64 pixels
-takes on one thread. It shows balls all over a cube:
+The more objects there are, the more it helps. `lumentrace_benchmark_bvh`, which
+`-DLUMENTRACE_BUILD_BENCHMARKS=ON` adds to the build, measures how long a picture
+of 64 by 64 pixels takes on one thread. It shows balls all over a cube:
 
 | Balls | Without the tree | With the tree | Speed-up |
 | ---: | ---: | ---: | ---: |
@@ -488,8 +488,7 @@ debug build would take minutes to render the scenes.
 | `src/cli.*`, `src/main.cpp` | The command line |
 | `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
-| `bench` | Programs that measure the renderer |
-| `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures |
+| `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures, and a program that measures the speed-up of the tree |
 | `docs` | The pictures on this page |
 
 Everything except `main` is in the library `lumentrace_core`, so the
