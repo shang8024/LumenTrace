@@ -88,8 +88,9 @@ on a floor. `lights.json` puts two point lights over the same objects.
 `mirror.json` stands them on a mirror floor and makes the sphere a mirror
 too. `cornell.json` is the Cornell box, a room with a red and a green wall
 and a lamp in the ceiling. `christmas.json` is a snow globe with a snowman and
-a house in it, among lanterns. The lamps of these two are as strong as `path`
-needs them, and far too strong for `whitted`. The others are for the
+a house in it, among lanterns. `highlights.json` is four boards, from smooth to
+rough, under four lamps. The lamps of these three are as strong as `path` needs
+them, and far too strong for `whitted`. The others are for the
 [pictures](#pictures).
 
 The `ambient` integrator gives each surface one flat colour. `whitted` adds
@@ -150,6 +151,22 @@ them: each way counts the more, the likelier it was to find the lamp in
 that direction. This is multiple importance sampling with the power
 heuristic. No place in the picture then does much worse than with the
 better of the two ways alone, however badly the other one does there.
+
+The scene `highlights` shows this. Its lamps are equally strong, but some
+are small and some are large, and its boards are the smoother the farther
+back they are. With `cosine`, few paths run into the small lamps. With
+`lights`, the smooth boards fail to show the large lamps. With `mis` all of
+them are there, for the same 16 paths in a pixel. The scene is modelled on
+one in the paper that introduced the method, Veach and Guibas, "Optimally
+Combining Sampling Techniques for Monte Carlo Rendering" (1995).
+
+| `--strategy cosine` | `--strategy lights` | `--strategy mis` |
+| --- | --- | --- |
+| ![Four lamps over four boards, with specks nearly everywhere](docs/images/strategy-cosine.png) | ![The same with specks where a smooth board shows a large lamp](docs/images/strategy-lights.png) | ![The same with few specks](docs/images/strategy-mis.png) |
+
+```sh
+lumentrace --scene scenes/highlights.json --integrator path --strategy mis --width 360 --height 240 --pixel-samples 16 --sampler sobol --max-depth 10 --output strategy-mis.png
+```
 
 Random numbers decide a path: which point of a lamp a surface aims at, and
 which way the path goes on. When each path of a pixel draws them alone,
@@ -411,10 +428,10 @@ Whether a whole picture is right is for the render test to say.
 Cycles, and its pictures are in `tests/reference`. The test renders each scene
 with this program, at the same size, and compares the two pictures.
 
-Cycles is a path tracer too. So `christmas` and `cornell` are rendered with
-`path`, and Blender gets the same surfaces and the same lamps, with nothing
-added to make the pictures match. This is what both make of `cornell` with 4096
-paths for each pixel:
+Cycles is a path tracer too. So `christmas`, `cornell` and `highlights` are
+rendered with `path`, and Blender gets the same surfaces and the same lamps, with
+nothing added to make the pictures match. This is what both make of `cornell`
+with 4096 paths for each pixel:
 
 ![The Cornell box as LumenTrace renders it and as Blender does, and the difference between the two](docs/images/cornell-comparison.png)
 
@@ -443,6 +460,7 @@ one pixel of their mean colour.
 | --- | ---: | ---: |
 | `christmas` | 0.0040 | none |
 | `cornell` | 0.0026 | none |
+| `highlights` | 0.0020 | none |
 | `sphere` | 0.0001 | 0.04% |
 | `shapes` | 0.0001 | 0.03% |
 | `primitives` | 0.0001 | none |

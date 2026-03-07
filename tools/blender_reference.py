@@ -9,10 +9,11 @@ the samples in a pixel and where the pictures go.
 
 Blender's renderer, Cycles, follows light as it really travels, as this program's path
 integrator does. So the scenes for that integrator, which are in PATH_TRACED, have the same
-materials and lamps in Cycles.
+materials and lamps in Cycles. Cycles knows Phong's highlight too, but has no node for it, so
+a small shader asks for it (see PHONG_SHADER).
 
-The other scenes are for the whitted integrator. Its lighting is simpler, with Phong shading,
-which Cycles does not have. So each part of it is put together from the parts Cycles has:
+The other scenes are for the whitted integrator. Its lighting is simpler, and Cycles does not
+have it. So each part of it is put together from the parts Cycles has:
 
   ambient light      an Emission shader
   diffuse light      a Diffuse BSDF, under lamps that are as strong at any distance
@@ -43,7 +44,7 @@ SAMPLES = 1024
 
 # The scenes for the path integrator, and the sizes of their pictures. Light that comes by
 # way of other surfaces is noisy, so it takes more samples.
-PATH_TRACED = {"christmas": (240, 160), "cornell": (200, 200)}
+PATH_TRACED = {"christmas": (240, 160), "cornell": (200, 200), "highlights": (240, 160)}
 PATH_TRACED_SAMPLES = 4096
 
 # Lamp energy that makes a white Diffuse BSDF facing the lamp exactly as bright as the
@@ -297,6 +298,20 @@ def phong_lobes(shininess, pieces=16):
     return [lobe for lobe in lobes if lobe[2] > 0.0]
 
 
+# A highlight of the same shape that sends on a share of the light. Seen from straight above,
+# it is the share of all the light that arrives.
+PHONG_SHADER = """
+#include "stdcycles.h"
+
+shader phong(float Share = 1.0, float Shininess = 32.0, normal Normal = N,
+             output closure color BSDF = 0)
+{
+    color white[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+    BSDF = Share * phong_ramp(Normal, Shininess, white);
+}
+"""
+
+
 def add_material(name, material, textures, ambient_light, folder, path_traced):
     result = bpy.data.materials.new(name)
     result.use_nodes = True
@@ -329,8 +344,7 @@ def add_material(name, material, textures, ambient_light, folder, path_traced):
     ambient = 0.0 if path_traced else material.get("ambient", 1.0)
     diffuse = material.get("diffuse", 0.0)
     specular = material.get("specular", 0.0)
-    if path_traced and specular > 0.0:
-        raise ValueError("a highlight is not supported in a path-traced scene")
+    shininess = material.get("shininess", 32.0)
     local = []
     if ambient > 0.0:
         local.append(add_node(tree, "Emission", {
@@ -339,8 +353,15 @@ def add_material(name, material, textures, ambient_light, folder, path_traced):
     if diffuse > 0.0:
         local.append(add_node(tree, "BsdfDiffuse", {"Color": surface_color(diffuse),
                                                     "Normal": normal}).outputs[0])
-    if specular > 0.0:
-        for size, smooth, weight in phong_lobes(material.get("shininess", 32.0)):
+    if specular > 0.0 and path_traced:
+        bpy.context.scene.cycles.shading_system = True  # Cycles then runs shaders like this one.
+        script = bpy.data.texts.new("phong")
+        script.write(PHONG_SHADER)
+        local.append(add_node(tree, "Script", {
+            "Share": 2.0 * specular / (shininess + 2.0), "Shininess": shininess,
+            "Normal": normal}, script=script).outputs[0])
+    elif specular > 0.0:
+        for size, smooth, weight in phong_lobes(shininess):
             # Cycles divides a lobe by the solid angle it covers.
             weight *= specular * 2.0 * (1.0 - math.cos(min(size + smooth, math.pi / 2.0)))
             local.append(add_node(tree, "BsdfToon", {
@@ -546,7 +567,7 @@ def set_up_render(scene, size, samples, path_traced):
     cycles.sample_clamp_direct = 0.0
     cycles.sample_clamp_indirect = 0.0
     cycles.light_sampling_threshold = 0.0
-    cycles.use_light_tree = False  # It expects lamps to fade with distance.
+    cycles.use_light_tree = path_traced  # It expects lamps to fade with distance.
     cycles.blur_glossy = 0.0
     cycles.caustics_reflective = path_traced
     cycles.caustics_refractive = path_traced

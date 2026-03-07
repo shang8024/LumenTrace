@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "camera": { "position": [0, 2.7, 9.5], "look_at": [0, 1.2, 0], "fov": 32 },
+  "background": [0.02, 0.025, 0.035],
+  "materials": {
+    "room": { "color": [0.65, 0.67, 0.7], "diffuse": 1 },
+    "board 1": {
+      "color": [0.06, 0.07, 0.1], "diffuse": 1, "specular": 3000, "shininess": 10000
+    },
+    "board 2": { "color": [0.06, 0.07, 0.1], "diffuse": 1, "specular": 300, "shininess": 1000 },
+    "board 3": { "color": [0.06, 0.07, 0.1], "diffuse": 1, "specular": 45, "shininess": 150 },
+    "board 4": { "color": [0.06, 0.07, 0.1], "diffuse": 1, "specular": 10, "shininess": 30 },
+    "lamp 1": { "diffuse": 0, "emission": [333, 250, 150] },
+    "lamp 2": { "diffuse": 0, "emission": [37, 17, 15] },
+    "lamp 3": { "diffuse": 0, "emission": [3.1, 6.2, 3.7] },
+    "lamp 4": { "diffuse": 0, "emission": [0.77, 1.11, 1.7] }
+  },
+  "objects": [
+    { "shape": "quad", "material": "room", "transform": [{ "scale": 20 }, { "rotate_x": -90 }] },
+    {
+      "shape": "quad",
+      "material": "room",
+      "transform": [{ "scale": 20 }, { "translate": [0, 0, -2.6] }]
+    },
+    {
+      "shape": "quad",
+      "material": "board 1",
+      "transform": [
+        { "scale": [3.5, 0.58, 1] },
+        { "rotate_x": -57 },
+        { "translate": [0, 1.26, -0.9] }
+      ]
+    },
+    {
+      "shape": "quad",
+      "material": "board 2",
+      "transform": [
+        { "scale": [3.25, 0.6, 1] },
+        { "rotate_x": -69 },
+        { "translate": [0, 0.72, 0.2] }
+      ]
+    },
+    {
+      "shape": "quad",
+      "material": "board 3",
+      "transform": [
+        { "scale": [2.95, 0.62, 1] },
+        { "rotate_x": -77 },
+        { "translate": [0, 0.34, 1.45] }
+      ]
+    },
+    {
+      "shape": "quad",
+      "material": "board 4",
+      "transform": [
+        { "scale": [2.6, 0.58, 1] },
+        { "rotate_x": -83.5 },
+        { "translate": [0, 0.12, 2.75] }
+      ]
+    },
+    {
+      "shape": "sphere",
+      "material": "lamp 1",
+      "transform": [{ "scale": 0.03 }, { "translate": [-2.8, 2.9, -1.4] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "lamp 2",
+      "transform": [{ "scale": 0.09 }, { "translate": [-1.15, 2.9, -1.4] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "lamp 3",
+      "transform": [{ "scale": 0.22 }, { "translate": [0.65, 2.9, -1.4] }]
+    },
+    {
+      "shape": "sphere",
+      "material": "lamp 4",
+      "transform": [{ "scale": 0.42 }, { "translate": [2.6, 2.9, -1.4] }]
+    }
+  ]
+}

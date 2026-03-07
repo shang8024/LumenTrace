@@ -60,6 +60,7 @@ struct Limit {
 constexpr Limit limits[] = {
     {"christmas", path_traced, {0.0080, 0.001}},
     {"cornell", path_traced, {0.0050, 0.001}},
+    {"highlights", path_traced, {0.0040, 0.001}},
     {"depth-of-field", whitted, {0.0080, 0.001}},
     {"glass", whitted, {0.0030, 0.002}},
     {"lights", whitted, {0.0005, 0.001}},
