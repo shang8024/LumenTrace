@@ -22,7 +22,8 @@ have it. So each part of it is put together from the parts Cycles has:
   holes              a Transparent BSDF
   an area light      an area lamp without its falloff and its cosine, and a panel to see
 
-Nothing here comes from the C++ code. The scene file is read as README.md describes it.
+Nothing here comes from the C++ code. The scene file is read as docs/scene-files.md
+describes it.
 """
 
 import argparse

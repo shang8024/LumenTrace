@@ -51,7 +51,7 @@ struct Difference {
 // What a scene's picture may differ by: about twice what it does today, and no less than
 // 0.0005 and 0.1%. That leaves room for the noise of both renderers, which is most of the
 // difference, and for the two places where the programs go different ways, in maps and in
-// glass. README.md says what they are.
+// glass. docs/testing.md says what they are.
 struct Limit {
     std::string_view scene;
     Method method;
