@@ -12,15 +12,10 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The first command downloads three libraries and checks that they are the
-expected files: [libpng](http://www.libpng.org/pub/png/libpng.html) and
-[zlib](https://zlib.net) for PNG files, and
-[JSON for Modern C++](https://github.com/nlohmann/json) for scene files.
+CMake downloads and verifies libpng, zlib and nlohmann/json.
 
-Add `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` to the first command to stop
-the build on any compiler warning. Add `-DLUMENTRACE_LTO=OFF` to build
-sooner after a change. The program is then slower, because release builds
-no longer use link-time optimisation.
+- `-DLUMENTRACE_WARNINGS_AS_ERRORS=ON` fails the build on compiler warnings.
+- `-DLUMENTRACE_LTO=OFF` disables link-time optimisation for faster rebuilds.
 
 With [Emscripten](https://emscripten.org) the renderer becomes a module for
 web pages, `build/web/web/lumentrace.js` and `lumentrace.wasm`. The comment
@@ -48,8 +43,6 @@ cmake --build build/web
 Everything except `main` is in the library `lumentrace_core`, so the
 tests link the same code the program runs. A folder uses only the
 folders above it in the table.
-
-[Tests](testing.md) says what the tests check.
 
 ## Conventions
 

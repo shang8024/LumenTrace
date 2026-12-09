@@ -16,7 +16,6 @@
 
 namespace lt {
 
-// How a surface answers to light. Every share except ambient is off by default.
 struct Material {
     // Of the surface. Glass has it inside too: it is what is left of white light
     // that has gone one unit through the glass.
@@ -104,10 +103,10 @@ public:
 
     const std::vector<SceneObject>& objects() const { return objects_; }
 
-    // The objects that are lamps.
+    // Sampleable emissive objects and their light-selection bounds.
     const std::vector<Lamp>& lamps() const { return lamps_; }
 
-    // This takes away the tree of build_bvh.
+    // Adding an object invalidates the BVH.
     void add_object(std::unique_ptr<Shape> shape, Material material = {});
 
     // Add an area light: a Quad with this transform whose front gives off light and whose
@@ -116,9 +115,7 @@ public:
     void add_area_light(const Transform& object_to_world, Color intensity = {1.0, 1.0, 1.0},
                         std::shared_ptr<const Texture> texture = {});
 
-    // Put the objects into a tree (see Bvh), so that a ray is tried on few of them instead
-    // of on all. What it hits stays the same. Without more than a few objects this does
-    // nothing, as it takes less time to try them all.
+    // Build the BVH when there are enough objects to benefit from it.
     void build_bvh();
 
     // The nearest hit on any object with t_min < t < t_max. Of two in the same place, it is
@@ -126,8 +123,7 @@ public:
     // shading normal has been turned by the material's normal map.
     std::optional<Hit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 
-    // The share of light that gets past everything hit with t_min < t < t_max. Stops at
-    // the first hit that lets nothing through, so it is cheaper than closest_hit.
+    // Transmittance over the open interval (t_min, t_max). Stops at zero.
     double visibility(const Ray& ray, double t_min, double t_max) const;
 
 private:

@@ -1,8 +1,6 @@
 # Rendering
 
-The [README](../README.md#options) lists the options. This page says what the
-lighting methods, the strategies and the samplers do, how to make the pictures,
-and how fast the program is.
+[CLI options](../README.md#options)
 
 ## Lighting methods
 

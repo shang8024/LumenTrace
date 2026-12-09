@@ -91,40 +91,8 @@ private:
     int light_samples_;
 };
 
-// Path tracing. A path goes from the viewer to a surface and bounces off it in a
-// direction that chance decides, again and again, and brings back the light of whatever
-// it finds on the way. So surfaces light each other, which the other integrators leave
-// out. Each call follows one path, and a pixel is the mean of many.
-//
-// Light comes from the fronts of surfaces that give it off, from point lights and from
-// the background, which is all around the scene. The intensity of a point light is its
-// power for each unit of solid angle, so it lights a surface less the farther away it is,
-// by the square of the distance. Ambient light is not used: it stands in for the light
-// that surfaces send each other.
-//
-// Chance decides which share of a surface a path meets. Its mirror share
-// (Material::reflectivity) sends the path on as a mirror does. Its glass share
-// (Material::transparency) reflects it as often as Fresnel's equations say and lets it
-// through otherwise, and the glass dims the light by its colour. The rest scatters light
-// evenly, in the surface colour (Material::diffuse), and has a highlight around the
-// direction in which a mirror would send the light (Material::specular and shininess).
-// Where the surface has a hole, a path goes through.
-//
-// No path runs into a point light. So each surface that scatters a path looks straight at
-// one of them, and counts it for all of them, unless something is in the way. Chance picks
-// it, and the brighter a light seems to make the surface, the more often. With
-// PathStrategy::lights the objects that give off light are among those it picks from, if
-// their shapes can be sampled. The light of such an object then counts there, and not again
-// when the path runs into the object next.
-//
-// Aiming works well for a small lamp, which few paths run into. It works badly for a lamp
-// that is close by or that a narrow highlight shows: there a path that runs into the lamp
-// does better. PathStrategy::mis uses both and shares the lamp's light between them by
-// the power heuristic, so that each counts where it is the better one.
-//
-// After three bounces chance ends a path, the sooner the less light it has left to bring
-// (Russian roulette). The paths that go on count for more, so the mean is the same as
-// without it, and a high max_depth costs little.
+// Monte Carlo path tracing with direct light sampling, MIS and Russian roulette.
+// Emission, point lights and the environment contribute to radiance.
 class PathIntegrator final : public Integrator {
 public:
     // max_depth is how many surfaces a path can bounce off. Must not be negative.
@@ -145,11 +113,8 @@ std::span<const std::string_view> integrator_names();
 std::unique_ptr<Integrator> make_integrator(std::string_view name,
                                             const IntegratorOptions& options = {});
 
-// The light that leaves a hit point toward the viewer, by the Phong model: ambient light,
-// what the surface gives off, and each lamp that nothing hides. The hit comes from
-// Scene::closest_hit, and to_viewer has unit length. The side the viewer sees is the side
-// that is lit. Every object that gives off light and whose shape can be sampled is an
-// area light, sampled at light_samples places (a square number) that sampler chooses.
+// Phong lighting at a scene hit, including emission and shadows.
+// to_viewer is unit length. light_samples is a positive square number.
 Color direct_lighting(const Scene& scene, const Hit& hit, Vec3 to_viewer, int light_samples,
                       Sampler& sampler);
 
