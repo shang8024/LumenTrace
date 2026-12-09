@@ -1,16 +1,5 @@
-// The renderer for web pages:
-//
-//     import createEngine from './lumentrace.js';
-//     const engine = await createEngine();
-//     engine.writeFile('textures/earth.png', bytes);  // A file that scenes can name.
-//     const problem = engine.check(sceneText);        // '' if there is none.
-//     const pixels = engine.render(sceneText, {width: 480, height: 320});
-//
-// The pixels are a Float32Array: linear red, green and blue from the top left, row by row.
-// The options are integrator, width, height, pixel_samples, light_samples and max_depth,
-// which mean what they do on the command line, and pass (see RenderOptions). An engine has
-// one thread. A page that wants to use several starts an engine in each of several workers
-// and has them render different passes.
+// In JS, createEngine() resolves to an engine with writeFile(), check() and render().
+// render() returns packed linear RGB (Float32Array, top row first). Use one worker per engine.
 
 #include "io/files.h"
 #include "io/scene_file.h"
@@ -31,11 +20,11 @@ namespace {
 
 using emscripten::val;
 
-// Emscripten keeps files in memory. The scene and what it names are in this folder.
+// Emscripten uses an in-memory filesystem for scenes and textures.
 const std::filesystem::path folder = "/scene";
 const std::filesystem::path scene_path = folder / "scene.json";
 
-// The scene in use, so that only the first of its passes has to read it.
+// Cache the parsed scene across passes.
 std::string scene_text;
 std::optional<lt::Scene> scene;
 
@@ -60,7 +49,6 @@ const lt::Scene& load(const std::string& text)
     return *scene;
 }
 
-// What an error says, without the name of the scene file, which the page does not know.
 std::string plain_message(const std::exception& error)
 {
     const std::string message = error.what();
@@ -78,7 +66,6 @@ std::string check(const std::string& text)
     }
 }
 
-// Read an option into a field, if the page gives it.
 template <typename Field>
 void read(const val& options, const char* name, Field& field)
 {
@@ -93,8 +80,6 @@ val render(const std::string& text, const val& options)
         std::string integrator = "whitted";
         read(options, "integrator", integrator);
 
-        // Sobol samples give paths the least noise. The other integrators can do with one
-        // sample, which jittered ones have at the centre of the pixel.
         lt::RenderOptions render_options;
         render_options.pattern =
             integrator == "path" ? lt::SamplePattern::sobol : lt::SamplePattern::jittered;
@@ -122,7 +107,7 @@ val render(const std::string& text, const val& options)
             }
         }
 
-        // The array is a copy, so it stays when the memory of pixels is used again.
+        // Copy the pixels so the array outlives the C++ image buffer.
         return val::global("Float32Array")
             .new_(emscripten::typed_memory_view(pixels.size(), pixels.data()));
     } catch (const std::exception& error) {

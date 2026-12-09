@@ -24,7 +24,6 @@ bool hits_at(const Shape& shape, const Ray& ray, double t_min, double t_max, dou
     return hit && std::abs(hit->t - expected_t) < 1e-12;
 }
 
-// Random numbers that are the same on every run and every compiler.
 class Random {
 public:
     double uniform(double low, double high)
@@ -49,7 +48,6 @@ private:
     std::mt19937 bits_{1};
 };
 
-// Calls check(shape) for a shape of each kind.
 template <typename Check>
 void for_each_kind(const Transform& object_to_world, Check check)
 {
@@ -70,9 +68,7 @@ struct Departures {
     int self_hits = 0;
 };
 
-// Find points on a shape by shooting rays at it from all around. Send a ray
-// from each point away from the surface, on the side its normal points to. No
-// shape here bends toward that side, so a hit is always a mistake.
+// Shoot rays outward from sampled surface points to check for self-intersection.
 Departures leave_surface(const Shape& shape, const Transform& object_to_world, int count)
 {
     Random random;
@@ -106,10 +102,8 @@ void expect_uv(Vec2 actual, Vec2 expected, const char* file, int line)
     }
 }
 
-// The uv at a hit must be the two values given after it.
 #define CHECK_UV(uv, ...) expect_uv((uv), Vec2{__VA_ARGS__}, __FILE__, __LINE__)
 
-// Where a ray that is certain to hit a shape does so.
 Vec2 uv_hit(const Shape& shape, const Ray& ray)
 {
     const std::optional<Hit> hit = shape.intersect(ray, 0.0, 100.0);
@@ -680,9 +674,7 @@ TEST_CASE("surface samples: a shape in its own space is covered evenly")
 
 TEST_CASE("surface samples: the density says how close together they are")
 {
-    // A transform that stretches a shape unevenly moves its samples apart unevenly. A
-    // small step of u and one of v from a sample span a patch of the surface, and the
-    // density there is 1 over the size of the patch for a step of 1.
+    // Estimate the local area scale numerically from nearby transformed sample points.
     const double step = 1e-6;
     for (const Transform& placement : {Transform{}, uneven_placement()}) {
         for_each_kind(placement, [&](const Shape& shape) {
@@ -755,7 +747,6 @@ TEST_CASE("bounds: a box grows to hold another one")
     Box box;
     CHECK_NEAR(box.surface_area(), 0.0, 0.0);
 
-    // An empty box has nothing to hold.
     box.add(Box{});
     CHECK_NEAR(box.surface_area(), 0.0, 0.0);
 

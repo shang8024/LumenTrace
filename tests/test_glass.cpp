@@ -26,9 +26,8 @@ Scene clear_ball(double ior)
 
 TEST_CASE("glass: a surface is in part itself, in part a mirror and in part a window")
 {
-    // The surface is a quarter white, a quarter mirror and half glass, and glass
-    // reflects 4 in 100 of the light that meets it head on: 0.27 is reflected and
-    // 0.48 gets past. A red square is behind the ball, and all around is blue.
+    // At normal incidence Fresnel reflects 4% of the glass share.
+    // With 1/4 white, 1/4 mirror and 1/2 glass, reflection is 0.27 and transmission is 0.48.
     Scene scene;
     scene.background = {0, 0, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
@@ -64,9 +63,7 @@ TEST_CASE("glass: a clear ball cannot be seen when all around it looks the same"
 
 TEST_CASE("glass: a ball bends light toward its focus")
 {
-    // Light that runs close to the axis of a ball of radius r crosses the axis
-    // n r / (2 (n - 1)) behind its centre. That is 1.5 for glass, where a tiny
-    // green ball waits.
+    // Paraxial rays focus n*r / (2*(n - 1)) behind the center: 1.5 units here.
     const auto green_seen = [](double ior, Vec3 from) {
         Scene scene = clear_ball(ior);
         scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -4.5}, 0.003),

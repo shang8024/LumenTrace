@@ -45,7 +45,6 @@ std::string join(std::span<const std::string_view> names)
     return list;
 }
 
-// Throws unless name is one of names. kind says what they are.
 void check_choice(std::string_view kind, std::span<const std::string_view> names,
                   std::string_view name)
 {
@@ -81,7 +80,6 @@ int parse_samples(std::string_view option, std::string_view text)
     return samples;
 }
 
-// An option that takes a value, and what it does with it.
 struct Option {
     std::string_view name;
     void (*apply)(CliOptions& options, std::string_view name, std::string_view value);
@@ -235,7 +233,6 @@ int run_cli(std::span<const std::string_view> arguments, std::ostream& out, std:
             return 0;
         }
 
-        // Find out before rendering that the result has nowhere to go.
         const std::filesystem::path folder = options.output.parent_path();
         std::error_code ignored;
         if (!folder.empty() && !std::filesystem::is_directory(folder, ignored)) {

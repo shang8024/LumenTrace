@@ -16,8 +16,7 @@ namespace {
 
 constexpr png_uint_32 max_png_side = 16384;
 
-// The simplified interface of libpng. Its functions return 0 on an error and
-// leave a message here, so no error jumps past a destructor.
+// Use libpng's simplified API to avoid longjmp across C++ destructors.
 struct Png : png_image {
     Png() : png_image{} { version = PNG_IMAGE_VERSION; }
     ~Png() { png_image_free(this); }
@@ -72,7 +71,6 @@ Image read_png(const std::filesystem::path& path, ColorEncoding encoding)
         png.fail(path);
     }
 
-    // The value that each byte stands for.
     std::array<double, 256> values{};
     for (std::size_t i = 0; i < values.size(); ++i) {
         const double share = static_cast<double>(i) / 255.0;

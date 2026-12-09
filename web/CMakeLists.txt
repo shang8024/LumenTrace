@@ -1,4 +1,3 @@
-# lumentrace.js and lumentrace.wasm
 add_executable(lumentrace_web engine.cpp)
 set_target_properties(lumentrace_web PROPERTIES OUTPUT_NAME lumentrace)
 target_link_libraries(lumentrace_web PRIVATE lumentrace_core)

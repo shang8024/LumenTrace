@@ -23,7 +23,6 @@ Vec3 direction_at(double height, double around)
     return {radius * std::cos(angle), radius * std::sin(angle), height};
 }
 
-// The bits of a number in reverse order.
 std::uint32_t reverse_bits(std::uint32_t bits)
 {
     bits = (bits >> 16) | (bits << 16);
@@ -33,13 +32,8 @@ std::uint32_t reverse_bits(std::uint32_t bits)
     return ((bits & 0xaaaaaaaau) >> 1) | ((bits & 0x55555555u) << 1);
 }
 
-// The second coordinate of a point of Sobol's sequence, as a binary fraction, is made of
-// direction numbers: each bit of the index that is set adds the number of its place,
-// without carrying. The numbers belong to the polynomial x + 1: each is the one before
-// it, added without carrying to itself moved one place to the right.
-//
-// The table has the sums for each value of each of the four bytes of an index:
-// table[k][b] is the second coordinate for the index b << (8 * k).
+// Sobol direction numbers for dimension two use the polynomial x + 1.
+// Entry [k][b] stores the XOR contribution of byte b at offset k.
 using DirectionSums = std::array<std::array<std::uint32_t, 256>, 4>;
 
 constexpr DirectionSums sum_directions()
@@ -48,7 +42,6 @@ constexpr DirectionSums sum_directions()
     std::uint32_t direction = 0x80000000u;
     for (std::size_t byte = 0; byte < 4; ++byte) {
         for (std::size_t bit = 0; bit < 8; ++bit) {
-            // Every value of the byte that has this bit set.
             for (std::size_t value = 0; value < 256; ++value) {
                 if (((value >> bit) & 1u) != 0) {
                     table[byte][value] ^= direction;
@@ -68,7 +61,6 @@ std::uint32_t sobol_second_coordinate(std::uint32_t index)
            direction_sums[2][(index >> 16) & 0xffu] ^ direction_sums[3][index >> 24];
 }
 
-// The number from 0 to 1 that a 32-bit binary fraction stands for.
 double to_number(std::uint32_t fraction)
 {
     return fraction / 4294967296.0;
@@ -85,8 +77,6 @@ std::uint32_t laine_karras_hash(std::uint32_t bits, std::uint32_t seed)
     return bits;
 }
 
-// The point with a given index in a Sobol sequence that a seed has changed, as
-// scrambled_sobol_point gives it. Each coordinate is worked out when it is asked for.
 class ScrambledSobol {
 public:
     // The seed becomes three of 32 bits: for the order of the points and for each
@@ -191,7 +181,6 @@ int grid_side(int samples)
 
 Vec2 unit_square_to_unit_disk(double x, double y)
 {
-    // The same point in the square from -1 to 1, whose centre is the centre of the disk.
     const double a = 2.0 * x - 1.0;
     const double b = 2.0 * y - 1.0;
     if (a == 0.0 && b == 0.0) {
@@ -213,16 +202,13 @@ Vec2 unit_square_to_unit_disk(double x, double y)
 
 Vec3 unit_square_to_hemisphere(double x, double y)
 {
-    // A band around a sphere is as large as it is high, as Archimedes found. So the
-    // height can be any from 0 to 1, each as likely.
+    // Uniform height gives equal-area bands on a sphere.
     return direction_at(x, y);
 }
 
 Vec3 unit_square_to_cosine_hemisphere(double x, double y)
 {
-    // Seen from above, a patch of the hemisphere is smaller by the cosine of its angle to
-    // +z. So points that are evenly spread on the disk are that much closer on the
-    // hemisphere.
+    // Projecting uniform disk samples onto the hemisphere gives a density of cos(theta) / pi.
     const Vec2 disk = unit_square_to_unit_disk(x, y);
     const double height = std::sqrt(std::max(0.0, 1.0 - disk.x * disk.x - disk.y * disk.y));
     return {disk.x, disk.y, height};

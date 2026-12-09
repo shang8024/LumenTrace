@@ -62,7 +62,6 @@ Box box_around(Vec3 center, Vec3 half_size)
     return {center - half_size, center + half_size};
 }
 
-// Small boxes all over the place.
 std::vector<Box> scattered_boxes(std::size_t count, Random& random)
 {
     std::vector<Box> boxes;
@@ -149,7 +148,6 @@ Scene crowded_scene(int count, Random& random)
     return scene;
 }
 
-// The nearest box that a ray comes into, as if the boxes were solid.
 Found nearest(std::span<const Box> boxes, const Bvh& bvh, const Ray& ray)
 {
     Found found;
@@ -262,7 +260,6 @@ TEST_CASE("bvh: boxes of every kind can be found")
         for (int i = 0; i < 300; ++i) {
             check_tries(boxes, bvh, random.ray(-6, 6), 0.0, infinity);
 
-            // Straight at one of them.
             const Vec3 target = boxes[static_cast<std::size_t>(i)].center();
             const Vec3 origin = random.point(-6, 6);
             check_tries(boxes, bvh, {origin, normalized(target - origin)}, 0.0, infinity);

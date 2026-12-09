@@ -15,9 +15,8 @@ constexpr std::size_t min_bvh_objects = 8;
 
 Lamp make_lamp(const Shape& shape, const Material& material, std::size_t object)
 {
-    // Each of these points stands for a patch of the surface, 1 / density large. Seen from
-    // straight in front it has its emission times its area for an intensity. From the side it
-    // has less, and from behind none, which makes a quarter on average over all directions.
+    // Each sample represents area 1 / density. Averaging the one-sided cosine
+    // over all directions contributes a factor of 1/4.
     constexpr int side = 16;
     Color total;
     for (int row = 0; row < side; ++row) {
@@ -47,15 +46,13 @@ void Material::apply_normal_map(Hit& hit) const
     const auto component = [](double value) { return 2.0 * std::clamp(value, 0.0, 1.0) - 1.0; };
     const Vec3 in_map{component(texel.r), component(texel.g), component(texel.b)};
 
-    // Keep the normal where the new one would not point out of the surface, or where
-    // nothing says which way is right.
+    // Keep the original normal for a back-facing map or a degenerate tangent.
     const Vec3 normal = hit.shading_normal;
     const Vec3 tangent_u = hit.tangent_u - normal * dot(normal, hit.tangent_u);
     if (!(in_map.z > 0.0 && length(tangent_u) > 0.0)) {
         return;
     }
 
-    // The map's right and up, at right angles to the normal and to each other.
     const Vec3 right = normalized(tangent_u);
     const Vec3 across = cross(normal, right);
     const Vec3 up = dot(across, hit.tangent_v) < 0.0 ? -across : across;
@@ -111,9 +108,7 @@ std::optional<Hit> Scene::closest_hit(const Ray& ray, double t_min, double t_max
     const SceneObject* closest = nullptr;
     Crossing crossing;
     search(ray, t_min, t_max, [&](const SceneObject& object) {
-        // Shrink the search range, so that the next object must be nearer to count. Just as
-        // near is enough for one that was added before. So the order of the objects in the
-        // tree makes no difference.
+        // Break equal-t ties by object insertion order, regardless of BVH traversal order.
         const bool was_before = closest && &object < closest;
         const double limit = was_before ? std::nextafter(t_max, infinity) : t_max;
         if (const auto nearer = object.shape->find_crossing(ray, t_min, limit)) {

@@ -34,7 +34,6 @@ struct Hit {
     // Set by Scene::closest_hit. A shape leaves it empty.
     const Material* material = nullptr;
 
-    // The shape that the hit is on.
     const Shape* shape = nullptr;
 
     // The normals as they are on the side that the ray arrives from.
@@ -58,15 +57,11 @@ struct SurfacePoint {
     Vec3 normal;  // Unit length, pointing out of the surface.
     Vec2 uv;      // As in Hit.
 
-    // For a point from Shape::sample_surface: how close together such points are here
-    // when u and v are spread evenly. It is the share of them that falls on a small patch
-    // around the point, divided by the area of the patch.
+    // Probability density per unit of world-space surface area.
     double density = 0.0;
 };
 
-// A surface defined in its own object space and placed by a transform. A subclass
-// describes only the canonical shape, such as a unit sphere. The base class moves rays
-// in and results out, so every shape handles scale, rotation and shear the same way.
+// Subclasses operate in object space. Shape handles transforms to and from world space.
 class Shape {
 public:
     explicit Shape(const Transform& object_to_world);
@@ -78,19 +73,16 @@ public:
     // The full hit at a crossing of this ray.
     Hit hit_at(const Ray& ray, const Crossing& crossing) const;
 
-    // find_crossing and hit_at in one.
     std::optional<Hit> intersect(const Ray& ray, double t_min, double t_max) const;
 
     // A box in world space that just holds the shape. It is larger by a rounding margin, so
     // that every hit is inside.
     Box bounds() const;
 
-    // The surface point for u and v from 0 to 1. Equal steps cover equal areas in object
-    // space, and all of the surface is covered. Empty for a shape that cannot be sampled,
-    // and so cannot be a light.
+    // Uniform sampling in object-space area for u, v in [0, 1].
+    // Returns empty if the shape cannot be sampled.
     std::optional<SurfacePoint> sample_surface(double u, double v) const;
 
-    // Whether sample_surface gives points.
     bool can_be_sampled() const { return local_area() > 0.0; }
 
     // SurfacePoint::density at a hit on this shape: how close together the points of
@@ -98,7 +90,6 @@ public:
     double sample_density(const Hit& hit) const;
 
 protected:
-    // What the surface is like at a point, in object space.
     struct LocalSurface {
         Vec3 geometric_normal;  // Outward, any non-zero length.
         Vec2 uv;
@@ -107,7 +98,6 @@ protected:
         std::optional<Vec3> shading_normal{};  // If it is another one. Any non-zero length.
     };
 
-    // The nearest crossing of a ray in object space.
     virtual std::optional<Crossing> find_local_crossing(const Ray& ray, double t_min,
                                                         double t_max) const = 0;
 
@@ -118,9 +108,7 @@ protected:
     // dot product of the direction and a point of the shape.
     virtual double local_reach(Vec3 direction) const = 0;
 
-    // As sample_surface, in object space. The normal has any non-zero length, and the
-    // density is left for sample_surface to work out. A shape that has this has
-    // local_area too.
+    // Sample in object space. Implement local_area() as well; the caller computes density.
     virtual std::optional<SurfacePoint> sample_local_surface(double u, double v) const;
 
     // The area in object space of the surface that sample_local_surface covers. 0 for a
@@ -168,9 +156,8 @@ protected:
     double local_area() const override;
 };
 
-// A closed cylinder of radius 1 around the object-space y axis, with flat caps
-// at y = -1 and y = 1. A texture goes around the wall once and covers the square
-// around each cap. On the top cap its upper edge is at -z, on the bottom at +z.
+// Unit-radius cylinder around y with caps at y = +/-1.
+// Cap textures have their upper edge at -z on top and +z on the bottom.
 class Cylinder final : public Shape {
 public:
     using Shape::Shape;

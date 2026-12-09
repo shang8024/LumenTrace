@@ -49,13 +49,11 @@ bool contains(const std::string& text, std::string_view part)
     return text.find(part) != std::string::npos;
 }
 
-// How many threads the program renders on unless it is told otherwise.
 int hardware_threads()
 {
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 256);
 }
 
-// The scene files that the tests render.
 const std::string sphere = test::scene_path("sphere.json").string();
 const std::string shapes = test::scene_path("shapes.json").string();
 const std::string mirror = test::scene_path("mirror.json").string();
@@ -108,7 +106,6 @@ TEST_CASE("cli: the image size can be set as a whole or one side at a time")
     CHECK(wide.render.width == 320);
     CHECK(wide.render.height == 200);
 
-    // A later option replaces an earlier one.
     const CliOptions replaced =
         parse({"--scene", "shapes.json", "--output", "a.png", "--size", "64", "--height", "48"});
     CHECK(replaced.render.width == 64);
@@ -434,7 +431,6 @@ TEST_CASE("cli: the mirror depth reaches the integrator")
         return test::read_file(path);
     };
 
-    // Without any bounces the mirrors are gone.
     const Image image = render(load_scene(test::scene_path("mirror.json")), WhittedIntegrator{0},
                                {.width = 16, .height = 16});
     const std::filesystem::path expected = test::output_path("cli-depth-expected.png");

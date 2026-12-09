@@ -102,7 +102,6 @@ TEST_CASE("image texture: colours blend evenly between the centres of pixels")
     CHECK_SAME_COLOR(texture.sample({center.x, center.y + 0.25 * down}),
                      0.75 * image.at(1, 1) + 0.25 * image.at(1, 2));
 
-    // A corner where four pixels meet.
     CHECK_SAME_COLOR(texture.sample({center.x + 0.5 * right, center.y + 0.5 * down}),
                      average(average(image.at(1, 1), image.at(2, 1)),
                              average(image.at(1, 2), image.at(2, 2))));
@@ -119,7 +118,6 @@ TEST_CASE("image texture: opposite edges blend into each other")
                          average(image.at(1, 0), image.at(1, 2)));
     }
 
-    // There is only one colour to blend.
     const ImageTexture dot(numbered_pixels(1, 1));
     CHECK_SAME_COLOR(dot.sample({0.2, 0.9}), numbered_pixels(1, 1).at(0, 0));
 }

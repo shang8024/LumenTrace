@@ -18,8 +18,7 @@ Camera::Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees
         throw std::invalid_argument("Camera field of view must be between 0 and 180 degrees");
     }
 
-    // The cross product has length |forward| |up| sin(angle), so it is zero
-    // when either vector is zero or the two are parallel.
+    // The cross product vanishes for a zero vector or parallel vectors.
     const Vec3 side = cross(forward, up);
     const bool finite = is_finite(position) && is_finite(forward) && is_finite(up);
     if (!finite || !(length(side) > 1e-9 * length(forward) * length(up))) {

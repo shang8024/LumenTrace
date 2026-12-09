@@ -6,18 +6,14 @@ option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
 option(LUMENTRACE_LTO "Use link-time optimisation in release builds" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
-# The libraries need this too, so it comes before them.
 if(EMSCRIPTEN)
     add_compile_options(-fwasm-exceptions)
     add_link_options(-fwasm-exceptions)
 endif()
 
-# The first configure downloads the libraries from their authors, and stops if
-# a file is not the one expected.
 include(FetchContent)
 
-# zlib is the compression inside PNG files. OVERRIDE_FIND_PACKAGE hands this
-# copy to libpng when it looks for zlib.
+# Give libpng the bundled zlib when it calls find_package.
 set(ZLIB_BUILD_SHARED OFF)
 set(ZLIB_BUILD_TESTING OFF)
 set(ZLIB_INSTALL OFF)
@@ -30,9 +26,7 @@ FetchContent_Declare(ZLIB
 FetchContent_MakeAvailable(ZLIB)
 add_library(ZLIB::ZLIB ALIAS zlibstatic)
 
-# libpng is the reference library for PNG files. Without awk it takes the
-# settings that come with it. With awk it works out its own, and can mix in
-# those of a zlib that is installed on the computer.
+# Use libpng's prebuilt config header to avoid picking up a system zlib.
 set(AWK OFF)
 set(PNG_SHARED OFF)
 set(PNG_FRAMEWORK OFF)
@@ -46,7 +40,6 @@ FetchContent_Declare(libpng
 )
 FetchContent_MakeAvailable(libpng)
 
-# JSON for Modern C++ parses scene files.
 set(JSON_BuildTests OFF)
 set(JSON_Install OFF)
 set(JSON_SystemInclude ON)
@@ -59,15 +52,12 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 find_package(Threads REQUIRED)
 
-# Not every compiler has link-time optimisation.
 set(lumentrace_lto OFF)
 if(LUMENTRACE_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT lumentrace_lto LANGUAGES CXX)
 endif()
 
-# Give one of the project's own targets its language level, optimisation and
-# warnings.
 function(lumentrace_set_defaults target)
     target_compile_features(${target} PUBLIC cxx_std_20)
     set_target_properties(${target} PROPERTIES
@@ -85,8 +75,7 @@ function(lumentrace_set_defaults target)
             target_compile_options(${target} PRIVATE /WX)
         endif()
     else()
-        # -ffp-contract=off keeps a * b + c as two rounded steps, so every
-        # compiler and processor gives the same pixels.
+        # Disable FMA contraction to keep multiplication and addition rounded separately.
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
             -ffp-contract=off)
@@ -96,8 +85,7 @@ function(lumentrace_set_defaults target)
     endif()
 endfunction()
 
-# Everything except main() lives in a library, so the tests link the same
-# code the program runs.
+# The CLI and tests link the same renderer library.
 add_library(lumentrace_core STATIC
     src/cli.cpp
     src/core/image.cpp
@@ -123,15 +111,13 @@ target_link_libraries(lumentrace_core
 )
 lumentrace_set_defaults(lumentrace_core)
 
-# Emscripten builds the renderer as a module for web pages, and nothing else.
 if(EMSCRIPTEN)
     add_subdirectory(web)
     return()
 endif()
 
 add_executable(lumentrace src/main.cpp)
-# On Windows the manifest lets a path have any characters. A MinGW linker takes
-# it as a resource.
+# Enable UTF-8 paths on Windows. MinGW links the manifest as a resource.
 if(MSVC)
     target_sources(lumentrace PRIVATE src/lumentrace.manifest)
 elseif(WIN32)
@@ -164,8 +150,7 @@ if(LUMENTRACE_BUILD_TESTS)
         tests/test_texture.cpp
     )
 
-    # The render test compares a picture of every scene with the one that Blender made
-    # of it. A debug build takes minutes to render them, so only optimised builds run it.
+    # Run Blender comparisons only in optimized builds to keep test time down.
     add_executable(lumentrace_reference_test tests/test_main.cpp tests/test_reference.cpp)
 
     foreach(target lumentrace_tests lumentrace_reference_test)
@@ -181,7 +166,6 @@ if(LUMENTRACE_BUILD_TESTS)
     add_test(NAME reference COMMAND lumentrace_reference_test
         CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
 
-    # Run the real executable once per behaviour that main() owns.
     add_test(NAME cli.help COMMAND lumentrace --help)
     set_tests_properties(cli.help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: lumentrace")
 

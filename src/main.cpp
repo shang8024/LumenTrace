@@ -32,7 +32,6 @@ int main(int argc, char* argv[])
 {
     [[maybe_unused]] const Utf8Console console{};
 
-    // Skip the program name.
     const std::vector<std::string_view> arguments(argv + (argc > 0 ? 1 : 0), argv + argc);
     return lt::run_cli(arguments, std::cout, std::cerr);
 }

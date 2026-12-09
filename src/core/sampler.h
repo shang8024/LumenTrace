@@ -45,59 +45,36 @@ std::span<const std::string_view> sample_pattern_names();
 // Throws std::invalid_argument for a name that is not in sample_pattern_names().
 SamplePattern parse_sample_pattern(std::string_view name);
 
-// The point with a given index in Sobol's sequence in two dimensions. Halve the sides of
-// the unit square, each as often as you like, until there are 2^m cells: the first 2^m
-// points lie one in each cell, and so do the next 2^m, and so on. The first coordinate
-// alone is the index with its bits in reverse order, read as a binary fraction.
+// A 2D Sobol point at index n. Aligned blocks of 2^m points stratify each dyadic grid of that size.
 Vec2 sobol_point(std::uint32_t index);
 
-// Owen scrambling of a number from 0 to 1, given as a 32-bit binary fraction: 0x80000000
-// is 1/2. It swaps the two halves of the range or leaves them, then the two halves of
-// each half, and so on down to the smallest steps. The seed decides which. Numbers that
-// share a half, a quarter or any such part still share one afterward, so points that
-// were spread evenly stay so, and yet each can end up anywhere. It is the hash of Laine
-// and Karras between two bit reversals: Burley, "Practical Hash-based Owen Scrambling",
-// Journal of Computer Graphics Techniques 9(4), 2020.
+// Owen scrambling of a 32-bit binary fraction.
+// See Burley, "Practical Hash-based Owen Scrambling" (JCGT, 2020).
 std::uint32_t owen_scramble(std::uint32_t fraction, std::uint32_t seed);
 
-// The point with a given index in a Sobol sequence that a seed has changed. The points
-// come in another order: the indices are scrambled as the coordinates are, so that each
-// run of 2^m points that starts at a multiple of 2^m still has one in each cell. And
-// each coordinate is scrambled. Another seed gives points that have nothing to do with
-// these.
+// Scramble both the index and the coordinates while preserving dyadic stratification.
 Vec2 scrambled_sobol_point(std::uint32_t index, std::uint64_t seed);
 
 // How many samples lie along a side of a square grid of so many samples: 4 for 16.
 // It is 0 if their number is not a square.
 int grid_side(int samples);
 
-// The point of the unit disk for the point (x, y) of the unit square. It is found in
-// polar coordinates, as radius * (cos angle, sin angle). Shirley and Chiu's concentric
-// map chooses the radius and the angle so that evenly spread points stay evenly spread.
+// Area-preserving concentric map from the unit square to the unit disk (Shirley and Chiu).
 Vec2 unit_square_to_unit_disk(double x, double y);
 
-// The direction, of unit length, in the hemisphere around +z for the point (x, y) of the
-// unit square: x is how high it is above the plane z = 0, and y is how far around the z
-// axis. Evenly spread points give evenly spread directions.
+// Sample the +z hemisphere uniformly in solid angle.
 Vec3 unit_square_to_hemisphere(double x, double y);
 
-// The same, but with more directions near +z: as many as the cosine of the angle to +z is
-// large. The point of the disk for (x, y) is lifted straight up to the hemisphere, so the
-// middle of the square is +z and its edge is the horizon.
+// Sample the +z hemisphere with density cos(theta) / pi.
 Vec3 unit_square_to_cosine_hemisphere(double x, double y);
 
-// The same again, with as many directions as the cosine of the angle to +z, raised to a
-// power, is large. They form a lobe around +z, the narrower the higher the exponent,
-// which must not be negative. x and y are what they are in unit_square_to_hemisphere,
-// and an exponent of 0 gives the same directions as it does.
+// Sample around +z with density (exponent + 1) * cos(theta)^exponent / (2 * pi).
+// The exponent must be non-negative.
 Vec3 unit_square_to_lobe(double x, double y, double exponent);
 
-// Chooses where samples are.
 class Sampler {
 public:
-    // Samplers with the same seed and other passes choose other samples. Under
-    // SamplePattern::sobol they take turns at one sequence: each goes on where the pass
-    // before it ended, if they all take as many samples.
+    // Equal-sized Sobol passes with the same seed take successive blocks of one sequence.
     Sampler(SamplePattern pattern, std::uint64_t seed, int pass = 0)
         : pattern_(pattern),
           rng_(seed ^ mix_bits(static_cast<std::uint64_t>(pass))),
@@ -106,16 +83,12 @@ public:
     {
     }
 
-    // A number from 0 to 1, but not 1, for what cannot be laid out ahead, such as the
-    // bounces of a path. Under most patterns chance alone decides it. Under
-    // SamplePattern::sobol the samples of a square get the numbers of one sequence when
-    // each asks at the same step of its work, so their numbers are spread evenly.
+    // Return a value in [0, 1). Sobol uses a separate sequence for each sampling step.
     double uniform()
     {
         return pattern_ == SamplePattern::sobol ? next_sobol_number() : rng_.uniform();
     }
 
-    // The same for a point of the unit square.
     Vec2 unit_square_point()
     {
         if (pattern_ == SamplePattern::sobol) {
@@ -192,11 +165,7 @@ private:
         return (cell + (centered ? 0.5 : rng_.uniform())) / side;
     }
 
-    // Under SamplePattern::sobol each sample has an index, and whatever it asks for comes
-    // from a sequence of its own: the first thing from one sequence, the next from
-    // another. A sample gets the point with its index in each. So what all the samples
-    // ask for first is spread evenly, and so is what they ask for next. A number is the
-    // first coordinate of a point.
+    // Sobol draws at the same step across samples use one sequence, indexed by sample.
     double next_sobol_number();
     Vec2 next_sobol_point();
 
@@ -205,9 +174,7 @@ private:
     template <typename Visit>
     void for_each_sobol_sample(int count, Visit visit)
     {
-        // A sample can have samples of its own, such as a ray through a pixel that looks
-        // at many points of a lamp. Each such sample of the square outside takes the next
-        // count points, so that all of them together are spread evenly too.
+        // Nested samples take a consecutive Sobol block for each outer sample.
         const auto points = static_cast<std::uint32_t>(count);
         const std::uint32_t outside = sobol_index_;
         const std::uint32_t first = sobol_sequence_;

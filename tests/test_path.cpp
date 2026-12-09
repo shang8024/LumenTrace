@@ -67,9 +67,7 @@ Estimate estimate(const Integrator& integrator, const Scene& scene, const Ray& r
     return tally.result();
 }
 
-// What whole pixels see along one ray: each pixel is the mean of side * side paths, which
-// get their numbers under a pattern, and has a seed of its own. The estimate is of such
-// means, so its deviation says how far one pixel is from the truth.
+// Estimate the distribution of pixel means across independent seeds.
 Estimate estimate_pixels(const Integrator& integrator, const Scene& scene, const Ray& ray,
                          SamplePattern pattern, int side, int pixels = 500)
 {
@@ -130,11 +128,8 @@ void check_same_mean(const Estimate& one, const Estimate& other)
 const PathStrategy every_strategy[] = {PathStrategy::uniform, PathStrategy::cosine,
                                        PathStrategy::lights, PathStrategy::mis};
 
-// All but PathStrategy::lights. A path that only aims at a lamp brings back the more the
-// nearer the lamp is, without limit. In the closed room, where a lamp is as near as one
-// wall is to the next in a corner, the mean of many such paths settles too slowly to be
-// within four standard errors every time. With mis a near lamp counts for little where a
-// surface aims at it, so there is a limit again.
+// Exclude direct-only light sampling here; near emitters make its variance too high
+// for the fixed sample budget.
 const PathStrategy steady_strategies[] = {PathStrategy::uniform, PathStrategy::cosine,
                                           PathStrategy::mis};
 
@@ -227,19 +222,14 @@ TEST_CASE("path: a surface gives off light from its front only")
 
 TEST_CASE("path: in even light a surface is as bright as its albedo")
 {
-    // The white furnace. Light of 1 arrives from everywhere, and a ball is never in its
-    // own way. A surface that scatters light evenly then sends back
-    //   albedo / pi * integral of cos(angle to the normal) = albedo,
-    // which is color * diffuse here: (0.9, 0.5, 0.2) * 0.8.
+    // In a white furnace a diffuse sphere returns its albedo: color * diffuse.
     Scene scene;
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
                      Material{.color = {0.9, 0.5, 0.2}, .diffuse = 0.8});
     const Ray near_the_rim{{0, 0, 0}, normalized(Vec3{0.9, 0, -3})};
     for (const Ray& ray : {forward, near_the_rim}) {
-        // A path in a direction that is as likely as any other sees 2 * albedo * cos, and
-        // the cosine is anything from 0 to 1, each as likely. So paths are
-        // albedo / sqrt(3) apart.
+        // Uniform hemisphere sampling gives 2 * albedo * cos(theta), with standard deviation albedo / sqrt(3).
         const Estimate even = estimate(PathIntegrator{5, PathStrategy::uniform}, scene, ray);
         check_mean(even, {0.72, 0.4, 0.16});
         CHECK_NEAR(even.deviation.r, 0.72 / std::sqrt(3.0), 0.01);
@@ -277,12 +267,8 @@ TEST_CASE("path: chance decides which share of a surface a path meets")
 
 TEST_CASE("path: a highlight sends on its share of even light")
 {
-    // Of the light from a direction, a highlight sends to the viewer
-    //   specular / pi * cos^shininess(angle to the mirror direction) * cos(angle to the normal),
-    // where the mirror direction is where a mirror would send the viewer's line of sight.
-    // A viewer straight above has the normal as mirror direction, and then light of 1 from
-    // everywhere gives
-    //   2 * specular / (shininess + 2).
+    // At normal incidence in unit ambient radiance, integrating the Phong lobe gives
+    // 2 * specular / (shininess + 2).
     struct Case {
         Material material;
         double expected;
@@ -309,12 +295,8 @@ TEST_CASE("path: a highlight sends on its share of even light")
 
 TEST_CASE("path: a highlight seen from the side loses the light that would go into the surface")
 {
-    // With a shininess of 1 the highlight is the cosine of the angle to the mirror
-    // direction. When that direction is at an angle t to the normal, light of 1 from all
-    // the directions above the surface gives
-    //   specular * 2/3 * (sin t + (pi - t) * cos t) / pi,
-    // which is 2/3 * specular from straight above and less from the side: the part of the
-    // highlight that points into the surface brings nothing.
+    // For shininess 1 at angle t, integrate the lobe over the visible hemisphere:
+    // specular * (2/3) * (sin(t) + (pi - t) * cos(t)) / pi.
     Scene scene;
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
@@ -334,13 +316,8 @@ TEST_CASE("path: a highlight seen from the side loses the light that would go in
 
 TEST_CASE("path: a highlight shows a lamp that is around the mirror direction")
 {
-    // From the surface, a ball is a cone of directions: all that are less than some angle
-    // a from the one to its centre. Here the ball is a lamp of radius 2.5 whose centre is
-    // 5 away along the mirror direction, so a is 30 degrees. When the mirror direction is
-    // at an angle t to the normal and the cone is all above the surface, the lamp's light
-    // comes back as
-    //   2 * specular / (shininess + 2) * (1 - cos^(shininess + 2) a) * cos t
-    // from the highlight, and as albedo * sin^2 a * cos t from the diffuse part.
+    // For this 30-degree emitter cone, the Phong term is
+    // 2*specular/(shininess+2) * (1-cos(a)^(shininess+2)) * cos(t).
     const Color emission{2.0, 1.0, 0.5};
     const double from_highlight = 2.0 * 0.6 / 12.0 * (1.0 - std::pow(0.75, 6.0));
     const double from_diffuse = 0.5 * 0.25;
@@ -416,9 +393,7 @@ TEST_CASE("path: a clear glass ball cannot be seen when all around it looks the 
 
 TEST_CASE("path: glass reflects as many paths as Fresnel's equations say")
 {
-    // A pane of glass lies under a wide lamp, and beyond it is the dark. The viewer looks
-    // at it 80 degrees from straight down. Glass with an index of 1.5 reflects 0.388 of
-    // such light, and that share of the paths sees the lamp.
+    // At 80 degrees, glass with IOR 1.5 reflects about 38.8% of the paths.
     Scene scene;
     scene.add_object(std::make_unique<Quad>(Transform::rotate_x(-90)),
                      Material{.transparency = 1.0, .ior = 1.5});
@@ -452,9 +427,7 @@ TEST_CASE("path: light inside glass that meets the surface at a flat angle stays
 
 TEST_CASE("path: glass dims the light that goes through it by its colour")
 {
-    // The glass leaves half of the red and a quarter of the blue after one unit. With an
-    // index of 1 it neither bends nor reflects light, so a path goes straight through
-    // the two units of the ball.
+    // IOR 1 leaves the ray straight, so it passes through two units of absorbing glass.
     Scene scene;
     scene.background = {1, 1, 1};
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 0, -3}, 1.0),
@@ -467,10 +440,7 @@ TEST_CASE("path: glass dims the light that goes through it by its colour")
 
 TEST_CASE("path: each bounce in a closed room adds its share of the light")
 {
-    // Every wall gives off light and scatters the light of the others. What a wall sends
-    // out after no bounce is its own light, emission. Each bounce brings the light of one
-    // more round, albedo times the last. So after so many bounces it is
-    //   emission * (1 + albedo + albedo^2 + ... + albedo^bounces).
+    // Each bounce adds one term of the closed-room series: emission * albedo^bounce.
     const Color emission{1.0, 2.0, 0.5};
     const Color albedo{0.6, 0.4, 0.2};
     const Scene scene =
@@ -495,10 +465,7 @@ TEST_CASE("path: each bounce in a closed room adds its share of the light")
 
 TEST_CASE("path: chance ends the paths that the depth does not")
 {
-    // With no end to the bounces, the light in the closed room adds up to
-    //   emission * (1 + albedo + albedo^2 + ...) = emission / (1 - albedo).
-    // A million bounces are as good as no end. No path gets that far: after a few
-    // bounces each one ends by chance sooner or later, and the others make up for it.
+    // The closed-room series converges to emission / (1 - albedo).
     const Scene scene = closed_room(
         Material{.color = {0.6, 0.4, 0.2}, .diffuse = 1.0, .emission = {1.0, 2.0, 0.5}});
     for (const PathStrategy strategy : steady_strategies) {
@@ -529,11 +496,7 @@ TEST_CASE("path: a hole lets its share of the paths through")
 
 TEST_CASE("path: light that a normal map sends into the surface is lost")
 {
-    // The map tilts the normal of a floor by 60 degrees, so some of the directions around
-    // it go below the floor. Of the light that a level floor would scatter, the share
-    // that is left is (1 + cos 60) / 2 = 3/4: seen along the tilted normal, the
-    // directions above the floor are half a disk and half of an ellipse that is cos 60
-    // wide.
+    // A 60-degree tilt retains (1 + cos(60 degrees)) / 2 = 3/4 of projected hemisphere area.
     const Vec3 tilted{std::sin(std::numbers::pi / 3.0), 0.0, 0.5};
     const Color as_color{0.5 * (tilted.x + 1.0), 0.5 * (tilted.y + 1.0), 0.5 * (tilted.z + 1.0)};
     Scene scene;
@@ -550,12 +513,7 @@ TEST_CASE("path: light that a normal map sends into the surface is lost")
 
 TEST_CASE("path: a point light lights a surface less the farther away it is")
 {
-    // A point has no size, so no path can run into one. Every surface that a path bounces
-    // off looks for the point lights instead. The intensity is the light's power for each
-    // unit of solid angle. From a distance d, at an angle t to the normal, a surface that
-    // scatters light evenly sends back
-    //   albedo / pi * intensity * cos t / d^2.
-    // Nothing of this is left to chance, so every path brings the same.
+    // Expected diffuse response to a point light: (albedo / pi) * intensity * cos(t) / d^2.
     const Color intensity{5.0, 10.0, 20.0};
     for (const double degrees : {0.0, 60.0}) {
         for (const double distance : {0.5, 3.0}) {
@@ -586,11 +544,8 @@ TEST_CASE("path: a point light lights a surface less the farther away it is")
 
 TEST_CASE("path: a point light shows in a highlight")
 {
-    // The viewer looks straight down, so the mirror direction is the normal. A point light
-    // at an angle a to it, 2 away, comes back as
-    //   (albedo + specular * cos^shininess a) / pi * intensity * cos a / 2^2,
-    // of which the second part is the highlight. It is brightest when the light is where
-    // a mirror would show it.
+    // At angle a and distance 2, expected response is
+    // (albedo + specular * cos(a)^shininess) * intensity * cos(a) / (4 * pi).
     for (const double degrees : {0.0, 30.0}) {
         Scene scene =
             scene_with_floor(Material{.diffuse = 0.5, .specular = 0.6, .shininess = 10.0});
@@ -607,9 +562,7 @@ TEST_CASE("path: a point light shows in a highlight")
 
 TEST_CASE("path: each of several point lights counts")
 {
-    // A red light straight above a white floor, and a blue one twice as far away and four
-    // times as strong. Each alone makes the floor 1 bright. A path looks for one of them,
-    // which chance picks, and counts it twice to stand for the other too.
+    // Both lamps contribute equally: the farther lamp has four times the intensity at twice the distance.
     const double pi = std::numbers::pi;
     Scene scene = scene_with_floor(Material{.diffuse = 1.0});
     scene.point_lights.push_back({{0, 1, 0}, {pi, 0, 0}});
@@ -624,11 +577,8 @@ TEST_CASE("path: each of several point lights counts")
 
 TEST_CASE("path: a surface aims more often at the lamps that make it bright")
 {
-    // Eleven lamps over a white floor. One of them makes it 0.9 bright, and each of the
-    // others 0.01. A path looks for one lamp only. If it picked any of them as often, it
-    // would see 11 * 0.9 once in eleven times and next to nothing otherwise, so paths would
-    // be 2.8 apart. When it picks each as often as it counts, every path sees 1. One pick in
-    // ten is of any lamp, which leaves paths 0.21 apart.
+    // A 10% uniform fallback raises the standard deviation to about 0.21
+    // for one lamp contributing 0.9 and ten contributing 0.01 each.
     const double pi = std::numbers::pi;
     const auto lamp_place = [](int i) {
         return leaning(12.0 * i - 60.0) * (i == 4 ? 0.7 : 1.0 + 0.3 * i);
@@ -681,11 +631,8 @@ TEST_CASE("path: a surface aims more often at the lamps that make it bright")
 
 TEST_CASE("path: a lamp counts as much however seldom it is picked")
 {
-    // Lamps over a floor that a path has reason to overlook. One is a checkerboard that seems
-    // to be all black, as its white squares lie between the points where the scene looks at
-    // it. One is a ball that is nearly all under the floor. And a bright point light is behind
-    // a screen. No formula says how bright the floor is, but paths that aim at the lamps and
-    // paths that find them by chance must agree on it.
+    // Compare direct and indirect estimates when the light-selection heuristic
+    // misses bright texels or overestimates occluded lamps.
     Scene scene = scene_with_floor(floor_material);
     scene.add_object(
         std::make_unique<Quad>(Transform::translate({-1, 1, 0}) * Transform::rotate_x(90) *
@@ -730,9 +677,7 @@ TEST_CASE("path: what is between a surface and a lamp shades the surface")
     for (const PathStrategy strategy : every_strategy) {
         const PathIntegrator integrator(5, strategy);
 
-        // A point light there makes the floor 1 bright. A screen that lets nothing
-        // through leaves it dark, and one that is there for a quarter lets 3/4 of the
-        // light past. The shadow ray counts that share, so every path brings the same.
+        // The partially opaque screen leaves 3/4 of the point light's contribution.
         for (const bool holes : {false, true}) {
             Scene scene = screened_by(holes ? quarter : opaque);
             scene.point_lights.push_back({{0, 2, 0}, {4.0 * pi, 4.0 * pi, 4.0 * pi}});
@@ -742,9 +687,7 @@ TEST_CASE("path: what is between a surface and a lamp shades the surface")
             CHECK_NEAR(seen.deviation.r, 0.0, 1e-6);
         }
 
-        // A ball of radius 0.2 for a lamp is a cone of directions with sin a = 0.1, and
-        // 0.01 of its light comes back from the floor. A path that runs into the screen
-        // on its way to the lamp gets through three times out of four.
+        // The sphere subtends a cone with sin(a) = 0.1; the screen transmits 3/4 of the paths.
         for (const bool holes : {false, true}) {
             Scene scene = screened_by(holes ? quarter : opaque);
             scene.add_object(std::make_unique<Sphere>(Vec3{0, 2, 0}, 0.2),
@@ -757,11 +700,8 @@ TEST_CASE("path: what is between a surface and a lamp shades the surface")
 
 TEST_CASE("path: a lamp lights a surface with its front only")
 {
-    // A square lamp of side 2, level, one unit above the floor. For the point below its
-    // middle it takes up
-    //   4 / pi * atan(1 / sqrt(2)) / sqrt(2) = 0.554
-    // of the directions above the floor, when each counts by its cosine. So that share of
-    // the lamp's light, times the albedo, comes back if the lamp faces the floor.
+    // The square subtends a cosine-weighted fraction 4/pi * atan(1/sqrt(2))/sqrt(2)
+    // of the hemisphere at the point below its center.
     const double share = 4.0 / std::numbers::pi * std::atan(std::sqrt(0.5)) * std::sqrt(0.5);
     CHECK_NEAR(share, 0.554, 0.0005);
     const Color emission{3.0, 2.0, 1.0};
@@ -781,11 +721,8 @@ TEST_CASE("path: a lamp lights a surface with its front only")
 
 TEST_CASE("path: a path that aims at a small lamp need not find it by chance")
 {
-    // A ball of radius 0.5 whose centre is 5 away is a cone of directions with
-    // sin a = 0.1. When the cone is at an angle t to the normal, the floor sends back
-    // albedo * sin^2 a * cos t of the lamp's light. One path in a hundred runs into the
-    // lamp by chance. A path that aims at it sees it whenever the point it aims at is on
-    // the near side.
+    // A sphere at angle t subtends a cone of half-angle a; diffuse response is
+    // albedo * sin(a)^2 * cos(t) times emission.
     const Color emission{100.0, 200.0, 400.0};
     for (const double degrees : {0.0, 45.0}) {
         Scene scene = scene_with_floor(floor_material);
@@ -802,17 +739,8 @@ TEST_CASE("path: a path that aims at a small lamp need not find it by chance")
 
 TEST_CASE("path: a lamp of any shape lights a surface by what it takes up of the view")
 {
-    // What a lamp sends to a point depends on its outline as seen from there, and not on
-    // its shape. Seen along its axis, a stretched ball and a can both have a round
-    // outline, a cone of directions of some half angle a, and a floor straight below
-    // sends back albedo * sin^2 a of the lamp's light.
-    //   A ball of radius 1, stretched to 3 along the axis, with its centre 5 away:
-    //     sin^2 a = 1 / (1 + 5^2 - 3^2) = 1/17.
-    //   A can of radius 1 whose near lid is 2 away:
-    //     sin^2 a = 1 / (1 + 2^2) = 1/5.
-    // The points that a path aims at are closer together on some parts of the stretched
-    // ball than on others. On the can they are on the wall and on both lids, of which
-    // only the near lid faces the floor.
+    // Projected cones give sin(a)^2 = 1/(1 + 5^2 - 3^2) for the stretched sphere
+    // and 1/(1 + 2^2) for the cylinder. The projected cone sets the diffuse response.
     const Color emission{3.0, 2.0, 1.0};
     Scene ball = scene_with_floor(floor_material);
     ball.add_object(
@@ -831,11 +759,8 @@ TEST_CASE("path: a lamp of any shape lights a surface by what it takes up of the
 
 TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself")
 {
-    // A quarter of each wall of the closed room is a mirror. A bounce brings back 1/4 of
-    // the light as a mirror does and 3/4 * albedo of it by scattering, so each bounce
-    // adds 1/4 + 3/4 * albedo times what the last one added. A wall that scatters the
-    // path can aim at the lamps, which are the walls. A wall that mirrors it cannot, and
-    // then the light of the wall that the path meets next counts there.
+    // Each bounce in the mixed room contributes a factor of 1/4 + 3/4 * albedo.
+    // A mirror bounce counts emission at the next hit.
     const Color emission{1.0, 2.0, 0.5};
     const Color albedo{0.6, 0.4, 0.2};
     const Scene room = closed_room(
@@ -854,10 +779,7 @@ TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself"
         }
     }
 
-    // After more bounces, a room whose walls are dark and a quarter mirror, with a ball
-    // for a lamp that hangs clear of them. The lamp counts where a wall aims at it, and
-    // where a path runs into it from the viewer or from a mirror. No formula says how
-    // bright the wall is, but the ways to find the lamp must agree on it.
+    // Compare estimators with a detached emitter that can be reached by a mirror bounce.
     Scene hung = closed_room(Material{.color = albedo, .diffuse = 1.0, .reflectivity = 0.25});
     hung.add_object(std::make_unique<Sphere>(Vec3{0.3, 0.2, 0.1}, 0.2),
                     Material{.emission = {20.0, 20.0, 20.0}});
@@ -868,9 +790,7 @@ TEST_CASE("path: a lamp in a mirror or behind glass is found by the path itself"
     check_same_mean(found, aimed);
     check_same_mean(found, shared);
 
-    // A lamp inside a ball of glass that neither bends nor reflects light looks as it
-    // does without the glass. A shadow ray stops at glass, so aiming at this lamp brings
-    // nothing, and all of its light comes with the paths that go through the glass.
+    // Shadow rays stop at glass, so this light contributes through transmitted paths.
     Scene scene = scene_with_floor(floor_material);
     scene.add_object(std::make_unique<Sphere>(Vec3{0, 5, 0}, 0.5),
                      Material{.emission = {100, 200, 400}});
@@ -905,9 +825,6 @@ TEST_CASE("path: a lamp that no path can aim at is found by chance")
                          Material{.emission = emission});
         check_mean(estimate(integrator, scene, from_the_side), floor_albedo * emission * share);
 
-        // Nor is it one of the lamps that a path chooses from. Here it is turned over,
-        // and a point light under it makes a white floor 1 bright. Every path looks for
-        // the point light, so all of them bring the same.
         Scene other = scene_with_floor(Material{.diffuse = 1.0});
         other.add_object(std::make_unique<PlainSquare>(Transform::translate({0, 1, 0}) *
                                                        Transform::rotate_x(-90)),
@@ -921,9 +838,7 @@ TEST_CASE("path: a lamp that no path can aim at is found by chance")
 
 TEST_CASE("path: a lamp with a picture or with holes is as bright however a path finds it")
 {
-    // A lamp of each shape with a pattern of two colours and with holes, tilted and
-    // stretched, to one side over the floor. No formula says how bright the floor is,
-    // but the paths that run into the lamp and those that aim at it must agree on it.
+    // Compare estimators on textured, alpha-masked emitters under a nonuniform transform.
     const Color orange{1.0, 0.2, 0.1};
     const Color blue{0.1, 0.3, 1.0};
     const Material lamp{
@@ -952,11 +867,8 @@ TEST_CASE("path: a lamp with a picture or with holes is as bright however a path
 
 TEST_CASE("path: finding a lamp both ways is nearly as good as the better way alone")
 {
-    // Aiming at a lamp and running into it by chance are each bad somewhere. Where both
-    // share the lamp's light, the paths must be far closer to each other than with the
-    // worse way alone. They need not be as close as with the better way: where that way
-    // alone is nearly exact, the share that the other way has still varies. But what the
-    // sharing costs must stay a small part of the light itself.
+    // Check that MIS improves on the noisier strategy and bounds the extra variance
+    // relative to the better one.
     const auto check_sharing = [](const Scene& scene, const Ray& ray, Color expected,
                                   PathStrategy better_way, PathStrategy worse_way) {
         const Estimate better = estimate(PathIntegrator{5, better_way}, scene, ray);
@@ -977,9 +889,7 @@ TEST_CASE("path: finding a lamp both ways is nearly as good as the better way al
         check_sharing(small, from_above, floor_albedo * bright * (0.01 * leaning(degrees).y),
                       PathStrategy::lights, PathStrategy::cosine);
 
-        // A large lamp around the mirror direction, as in the test of highlights, but the
-        // highlight is narrow: a shininess of 200. It shows a small part of the lamp, and
-        // few of the points that a path aims at are there.
+        // A narrow highlight covers only a small fraction of the large emitter.
         const double t = degrees * std::numbers::pi / 180.0;
         const Ray ray{{-std::sin(t), std::cos(t), 0}, {std::sin(t), -std::cos(t), 0}};
         const Color soft{2.0, 1.0, 0.5};
@@ -993,11 +903,8 @@ TEST_CASE("path: finding a lamp both ways is nearly as good as the better way al
                       PathStrategy::lights);
     }
 
-    // A square lamp of side 2 that is 0.1 above the floor. By the formula in the test of a
-    // lamp's front, with c = 10 / sqrt(101), it takes up 4 / pi * c * atan(c) = 0.992 of
-    // the view from the point below its middle, so nearly every path runs into it. A path
-    // that aims at it brings back hundreds of times more from the point straight above
-    // than from a point near a corner.
+    // The close square covers about 0.992 of the cosine-weighted hemisphere.
+    // Direct light samples have high variance here because their distances vary sharply.
     const double c = 10.0 / std::sqrt(101.0);
     const double share = 4.0 / std::numbers::pi * c * std::atan(c);
     CHECK_NEAR(share, 0.992, 0.0005);
@@ -1011,10 +918,6 @@ TEST_CASE("path: finding a lamp both ways is nearly as good as the better way al
 
 TEST_CASE("path: Sobol points bring a pixel closer to the truth than random numbers do")
 {
-    // Under the sobol pattern the 64 paths of a pixel get, at each step, numbers that are
-    // spread evenly. The pixels still have the expected mean, and one pixel is far less
-    // off: by under a quarter where the light comes straight from a lamp, and by under
-    // six tenths where it comes by way of several bounces or of a highlight too.
     const PathIntegrator integrator(5);
     const auto check_pixels = [&](const Scene& scene, const Ray& ray, Color expected,
                                   double less_off) {

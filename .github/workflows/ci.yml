@@ -26,8 +26,6 @@ jobs:
             os: ubuntu-latest
             config: Release
             compiler: clang++
-          # Debug keeps the assertions on while the sanitizers watch for
-          # memory errors and undefined behaviour.
           - name: Linux GCC sanitizers
             os: ubuntu-latest
             config: Debug
@@ -42,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # The thread sanitizer cannot start where Ubuntu puts some things in memory.
+      # Lower mmap randomization so ThreadSanitizer can reserve shadow memory.
       - name: Make room for the thread sanitizer
         if: contains(matrix.flags, 'thread')
         run: sudo sysctl vm.mmap_rnd_bits=28

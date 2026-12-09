@@ -12,8 +12,7 @@
 namespace lt {
 namespace {
 
-// Threads that write to the same 64-byte cache line wait for each other, even if they
-// write to different parts of it. So each batch has a line to itself.
+// Put batch counters on separate cache lines to avoid false sharing.
 struct alignas(64) Batch {
     std::atomic<int> next = 0;  // The first number that no call is for yet.
     int end = 0;
@@ -38,8 +37,7 @@ void parallel_for(int count, int batch_size, int threads,
 
     const auto finish = [&](Batch& batch) {
         while (true) {
-            // Taking numbers one by one shares them best, but an atomic addition can take
-            // as long as a short task. So take several until other threads come to help.
+            // Claim chunks before work stealing begins to reduce atomic contention.
             const bool alone = next_batch < batches.size();
             const int size = alone ? std::max(1, batch_size / 16) : 1;
             const int begin = batch.next.fetch_add(size);
@@ -56,7 +54,6 @@ void parallel_for(int count, int batch_size, int threads,
                 finish(batches[i]);
             }
 
-            // Help the others.
             for (Batch& batch : batches) {
                 if (batch.next < batch.end) {
                     finish(batch);
@@ -77,7 +74,7 @@ void parallel_for(int count, int batch_size, int threads,
             helpers.emplace_back(work);
         }
     } catch (const std::system_error&) {
-        // The system has no more threads to give. Make do with the ones there are.
+        // Continue with the threads that started successfully.
     }
     work();
     for (std::thread& helper : helpers) {

@@ -29,8 +29,7 @@ using Json = nlohmann::json;
 
 using Textures = std::map<std::string, std::shared_ptr<const Texture>>;
 
-// A value in the file, together with the place where it is. The functions that
-// read it report that place when the value is not what they expect.
+// A JSON value with its field path for diagnostics.
 class JsonNode {
 public:
     JsonNode(const Json& value, std::string place) : value_(&value), place_(std::move(place)) {}
@@ -40,7 +39,6 @@ public:
         throw std::runtime_error(place_.empty() ? problem : place_ + ": " + problem);
     }
 
-    // This must be an object with no other keys, which catches a misspelled one.
     void allow_keys(std::initializer_list<std::string_view> keys) const
     {
         for (const auto& [key, member] : members()) {
@@ -74,7 +72,6 @@ public:
         return result;
     }
 
-    // The elements of an array of exactly count. what names them in the error.
     std::vector<JsonNode> elements(std::size_t count, const std::string& what) const
     {
         if (!value_->is_array() || value_->size() != count) {
@@ -101,7 +98,6 @@ public:
 
     bool is_number() const { return value_->is_number(); }
 
-    // JSON cannot express NaN or infinity, so a number is always finite.
     double number() const
     {
         if (!is_number()) {
@@ -110,7 +106,6 @@ public:
         return value_->get<double>();
     }
 
-    // A number from low to high. what says so in the error.
     double number_in(double low, double high, const std::string& what) const
     {
         if (!is_number() || number() < low || number() > high) {
@@ -178,8 +173,7 @@ private:
     std::string place_;
 };
 
-// Make something from a node's values. If they do not fit together, the error
-// is at the node.
+// Report constructor errors at the originating JSON field.
 template <typename Make>
 auto make_from(const JsonNode& node, Make make)
 {
@@ -190,7 +184,6 @@ auto make_from(const JsonNode& node, Make make)
     }
 }
 
-// The one of some things that a node names. kind says what they are.
 template <typename Thing>
 Thing find_named(const std::map<std::string, Thing>& things, const std::string& kind,
                  const JsonNode& name)
@@ -202,7 +195,6 @@ Thing find_named(const std::map<std::string, Thing>& things, const std::string& 
     return found->second;
 }
 
-// Read a member into a field, if the object has it.
 template <typename Field, typename Read>
 void read_optional(const JsonNode& node, const std::string& key, Field& field, Read read)
 {
@@ -219,7 +211,6 @@ Camera read_camera(const JsonNode& node)
     const std::optional<JsonNode> up = node.find("up");
     const double fov = node.at("fov").number();
 
-    // What the camera looks at is sharp, unless the file says otherwise.
     Lens lens{.focus_distance = length(target - position)};
     read_optional(node, "lens_radius", lens.radius, &JsonNode::number);
     read_optional(node, "focus_distance", lens.focus_distance, &JsonNode::number);
@@ -239,7 +230,7 @@ std::shared_ptr<const Texture> read_checker_texture(const JsonNode& node)
                                             squares[1].whole_number_from_1());
 }
 
-// folder is the one that the names of files start from.
+// Resolve texture paths relative to the scene file's directory.
 std::shared_ptr<const Texture> read_image_texture(const JsonNode& node,
                                                   const std::filesystem::path& folder)
 {
@@ -321,7 +312,6 @@ Material read_material(const JsonNode& node, const Textures& textures)
     return material;
 }
 
-// One step of a transform: an object with one key.
 Transform read_transform_step(const JsonNode& node)
 {
     node.allow_keys({"translate", "scale", "rotate_x", "rotate_y", "rotate_z", "axes"});
@@ -350,8 +340,7 @@ Transform read_transform_step(const JsonNode& node)
     return Transform::from_axes(axis[0].vector(), axis[1].vector(), axis[2].vector());
 }
 
-// The transform of a light or an object, which can be left out. The steps apply in the
-// order they are written.
+// Apply transform steps in file order; absent transforms are the identity.
 Transform read_optional_transform(const JsonNode& node)
 {
     Transform total;

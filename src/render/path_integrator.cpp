@@ -17,7 +17,6 @@ namespace {
 // In the order of PathStrategy.
 constexpr std::array<std::string_view, 4> strategy_names{"uniform", "cosine", "lights", "mis"};
 
-// How many bounces a path makes before chance may end it.
 constexpr int sure_bounces = 3;
 
 // Of the times that a surface picks a lamp, the share that gives every lamp the same chance.
@@ -25,17 +24,10 @@ constexpr double even_picks = 0.1;
 
 constexpr double pi = std::numbers::pi;
 
-// The share of a surface that is neither mirror nor glass, at one place and for one
-// viewer. Of the light that arrives from a direction it sends to the viewer
-//   albedo / pi                              evenly, whatever the direction, and
-//   specular / pi * cos^shininess(angle)     as a highlight,
-// where the angle is the one between the direction and the mirror image of the viewer's
-// line of sight. The highlight has the shape of the one in direct_lighting. Seen from
-// straight above, it sends on 2 * specular / (shininess + 2) of all the light that
-// arrives.
+// Diffuse plus Phong-lobe BRDF: (albedo + specular * cos(theta)^shininess) / pi.
+// theta is measured from the perfect reflection direction.
 class Scattering {
 public:
-    // The hit has its material, and to_viewer has unit length.
     Scattering(const Hit& hit, Vec3 to_viewer)
         : geometric_normal_(hit.facing_geometric_normal()),
           shading_normal_(hit.facing_shading_normal()),
@@ -44,7 +36,6 @@ public:
           specular_(hit.material->specular),
           shininess_(hit.material->shininess)
     {
-        // sample() serves the two parts as often as each is bright.
         const double diffuse = std::max({albedo_.r, albedo_.g, albedo_.b});
         const double highlight = 2.0 * specular_ / (shininess_ + 2.0);
         highlight_chance_ = highlight > 0.0 ? highlight / (diffuse + highlight) : 0.0;
@@ -52,10 +43,7 @@ public:
 
     Vec3 normal() const { return shading_normal_; }
 
-    // What the viewer gets of the light from a direction of unit length: the two parts
-    // above, times the cosine of the angle to the normal, because light from the side is
-    // spread over more of the surface. Nothing from a direction behind the surface, where
-    // a normal map can put some of them.
+    // Return BRDF times the shading cosine. Reject directions below the geometric surface.
     Color response(Vec3 direction) const
     {
         const double cosine = dot(shading_normal_, direction);
@@ -66,8 +54,6 @@ public:
         return (albedo_ + Color{highlight, highlight, highlight}) * (cosine / pi);
     }
 
-    // A direction from which much light comes back: near the normal for the diffuse
-    // part, and near the mirror direction for the highlight.
     Vec3 sample(Sampler& sampler) const
     {
         const bool highlight = highlight_chance_ > 0.0 && sampler.uniform() < highlight_chance_;
@@ -78,7 +64,7 @@ public:
                                  unit_square_to_cosine_hemisphere(point.x, point.y));
     }
 
-    // How likely sample() is to give a direction, for each unit of solid angle.
+    // Sampling PDF per unit solid angle.
     double density(Vec3 direction) const
     {
         const double cosine = std::max(0.0, dot(shading_normal_, direction));
@@ -88,8 +74,6 @@ public:
     }
 
 private:
-    // cos^shininess of the angle to the mirror direction. A right angle or more is
-    // outside the highlight.
     double lobe(Vec3 direction) const
     {
         const double cosine = dot(mirrored_, direction);
@@ -110,10 +94,8 @@ bool is_black(Color color)
     return color.r == 0.0 && color.g == 0.0 && color.b == 0.0;
 }
 
-// How a place on a surface picks a lamp to aim at: one of the point lights or, with
-// objects_too, of the objects that are lamps. The brighter a lamp makes the place, the more
-// often it is picked. How bright is only a guess, which takes every lamp for a point light and
-// does not know what is in the way. So some of the picks do not go by it (see even_picks).
+// Bias light selection toward estimated contribution, with a uniform fallback
+// for lights the estimate misses.
 class LampChoice {
 public:
     LampChoice(const Scene& scene, bool objects_too, Vec3 place, Vec3 normal)
@@ -146,7 +128,6 @@ public:
         return count_ - 1;
     }
 
-    // How likely a lamp is to be picked.
     double chance(std::size_t lamp) const { return even_chance_ + scale_ * brightness(lamp); }
 
     // The same for the lamp that is an object with this shape, and 0 if there is none.
@@ -173,9 +154,8 @@ private:
         return brightness(object.center, object.radius, object.intensity);
     }
 
-    // The intensity, over the square of the distance, times the cosine of the angle to the
-    // normal. A large lamp counts as if it were as high over the surface as its highest point.
-    // So it is 0 only for a lamp that is all behind the surface.
+    // Estimate the cosine from the top of the light's bounding sphere so lights
+    // that straddle the hemisphere still get weight.
     double brightness(Vec3 center, double radius, Color intensity) const
     {
         const Vec3 offset = center - place_;
@@ -196,18 +176,13 @@ private:
     double scale_;
 };
 
-// A lamp as one place in the scene sees it: a point light. For a point on an object, area
-// is that of the patch of surface that the point stands for, as it looks from that place:
-// the more it is turned away, the smaller.
+// An emitter sample and its projected world-space area, or a point light with area zero.
 struct SeenLamp {
     PointLight light;
     double area = 0.0;  // 0 for a point light, which has no surface.
 };
 
-// One point of a lamp's surface, which chance picks, for a place in the scene. The patch
-// that the point stands for is 1 / density large, and it shines as its area looks from
-// that place. Where the lamp has holes, only its share of the surface is there. Empty if
-// the point shows the place its back.
+// Convert the surface PDF to projected area at the receiver; reject back-facing samples.
 std::optional<SeenLamp> point_of_lamp(const SceneObject& lamp, Vec3 seen_from, Sampler& sampler)
 {
     const Vec2 place = sampler.unit_square_point();
@@ -226,23 +201,14 @@ std::optional<SeenLamp> point_of_lamp(const SceneObject& lamp, Vec3 seen_from, S
                     area};
 }
 
-// The power heuristic of multiple importance sampling. A lamp can be found in two ways:
-// a surface aims at it, or a path runs into it. Each way has a density, which says how
-// likely it is to give one direction, for each unit of solid angle. What a way finds
-// counts for its share, the square of its density over the sum of both squares. The two
-// shares add up to 1, so the lamp counts once, and nearly all of it with the way that is
-// far more likely. ours is positive.
+// MIS power heuristic for two solid-angle PDFs. The current technique's PDF is positive.
 double power_heuristic(double ours, double theirs)
 {
     const double ratio = theirs / ours;
     return 1.0 / (1.0 + ratio * ratio);
 }
 
-// The light of one lamp, by way of a surface. Chance picks the lamp. It stands for all of
-// them, so its light counts the more, the less likely it was to be picked.
-//
-// With shared, a lamp that a path can also run into counts for its share only (see
-// power_heuristic). The rest comes with the paths that do run into it.
+// Sample one light and weight by its selection probability and, for MIS, its technique weight.
 Color lit_by_one_lamp(const Scene& scene, const Hit& hit, const Scattering& surface,
                       const LampChoice& choice, bool shared, Sampler& sampler)
 {
@@ -275,16 +241,14 @@ Color lit_by_one_lamp(const Scene& scene, const Hit& hit, const Scattering& surf
         return {};
     }
 
-    // A point light sends a surface its intensity over the square of the distance.
     double weight = 1.0 / (chance * distance_squared);
     if (shared && lamp.area > 0.0) {
-        // Aiming gives a direction the more often the smaller the patch looks for its
-        // distance. The surface has its own density for sending a path that way.
+        // Convert sampled area to a solid-angle PDF at the shading point.
         const double aimed = chance * distance_squared / lamp.area;
         weight *= power_heuristic(aimed, surface.density(to_light));
     }
 
-    // The shadow ray ends at the light, and does not go on to an object behind it.
+    // Limit the shadow ray to the segment ending at the light.
     const Vec3 start = spawn_ray(hit.point, hit.geometric_normal, to_light).origin;
     const Vec3 path = lamp.light.position - start;
     const double visibility = scene.visibility({start, normalized(path)}, 0.0, length(path));
@@ -326,8 +290,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
     const bool aims_at_objects =
         strategy_ == PathStrategy::lights || strategy_ == PathStrategy::mis;
 
-    // How the surface that the path comes from has picked a lamp, if it has aimed at the
-    // objects that are lamps, and how likely it was to send the path on this way.
+    // Keep the previous bounce's light selector and direction PDF for emissive hits.
     std::optional<LampChoice> aimed;
     double direction_density = 0.0;
     for (;;) {
@@ -337,8 +300,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
         }
         const Material& material = *hit->material;
 
-        // Where the surface is there only in part, chance decides whether the path meets
-        // it. If not, it goes on along the same ray, which is not a bounce.
+        // Passing through an alpha cutout does not consume a bounce.
         const double alpha = material.alpha_at(hit->uv);
         if (alpha < 1.0 && !(sampler.uniform() < alpha)) {
             t_min = hit->t;
@@ -350,10 +312,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
             share = share * beer_transmittance(material.color, hit->t);
         }
         if (hit->front_face && material.is_emissive()) {
-            // A lamp that the surface before can aim at is counted there: all of it with
-            // PathStrategy::lights, and with mis the share of that way to find it. The rest
-            // counts here. That surface aims at this point the more often, the more often it
-            // picks this lamp and the smaller the patch around the point looks from there.
+            // Skip emission already counted by direct sampling, or apply the complementary MIS weight.
             double counts = 1.0;
             if (aimed && hit->shape->can_be_sampled()) {
                 counts = 0.0;
@@ -372,23 +331,18 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
         }
         ++bounces;
 
-        // Chance decides which share of the surface the path meets: mirror, glass, or the
-        // rest, which scatters light.
         const Vec3 geometric_normal = hit->facing_geometric_normal();
         const double mirror = material.reflectivity;
         const double glass = material.transparency;
         const double pick = mirror + glass > 0.0 ? sampler.uniform() : 1.0;
         Vec3 direction;
         if (pick < mirror + glass) {
-            // The laws of reflection and refraction need a normal that faces the ray, so
-            // one that faces away is turned back just far enough. A direction that the
-            // shading normal sends to the wrong side of the surface goes along the
-            // surface.
+            // Keep the shading normal on the incident side and constrain the outgoing ray
+            // to the appropriate geometric side.
             const Vec3 normal = clamp_to_hemisphere(hit->facing_shading_normal(), -ray.direction);
             std::optional<Vec3> refracted;
             if (pick >= mirror) {
-                // Glass reflects a share of the light and lets the rest through. The path
-                // goes one of the two ways, each as often as its share is large.
+                // Sample reflection or transmission in proportion to Fresnel reflectance.
                 const double ratio = hit->front_face ? 1.0 / material.ior : material.ior;
                 const double reflected = fresnel_reflectance(-dot(ray.direction, normal), ratio);
                 if (!(sampler.uniform() < reflected)) {
@@ -405,9 +359,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
         } else {
             const Scattering surface(*hit, -ray.direction);
 
-            // No path runs into a point light, so the surface looks for those whatever
-            // the strategy. With PathStrategy::lights and mis it looks for the objects
-            // that are lamps too.
+            // Point lights need direct sampling because a path cannot hit them.
             const LampChoice choice(scene, aims_at_objects, hit->point, geometric_normal);
             const bool shared = strategy_ == PathStrategy::mis;
             total += share * lit_by_one_lamp(scene, *hit, surface, choice, shared, sampler);
@@ -415,23 +367,17 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
                 aimed = choice;
             }
 
-            // The path goes on in a single direction to stand for all of them. What it
-            // finds there counts the more the less likely that direction was: it is
-            // divided by the density of the directions around it.
             double density = 0.5 / pi;  // All over the hemisphere.
             if (strategy_ == PathStrategy::uniform) {
                 const Vec2 point = sampler.unit_square_point();
                 direction = rotate_z_to(surface.normal(),
                                         unit_square_to_hemisphere(point.x, point.y));
             } else {
-                // For a surface without a highlight the density is cos / pi, and only the
-                // albedo is left.
+                // For pure Lambertian scattering, the cosine-weighted PDF cancels the cosine term.
                 direction = surface.sample(sampler);
                 density = surface.density(direction);
             }
 
-            // Nothing comes back from a black surface. Nor from a direction that a normal
-            // map has put behind the surface: that light is lost.
             const Color response = surface.response(direction);
             if (is_black(response) || !(density > 0.0)) {
                 return total;
@@ -440,10 +386,7 @@ Color PathIntegrator::radiance(const Scene& scene, const Ray& camera_ray, Sample
             direction_density = density;
         }
 
-        // Russian roulette. A path that has little light left to bring is not worth its
-        // cost, so chance ends it: it goes on as often as its largest share says. One
-        // that goes on counts for those that ended too. So the mean of many paths is
-        // what it would be if none had ended.
+        // Russian roulette: divide surviving throughput by its survival probability.
         const double survival = std::max({share.r, share.g, share.b});
         if (bounces > sure_bounces && survival < 1.0) {
             if (!(sampler.uniform() < survival)) {

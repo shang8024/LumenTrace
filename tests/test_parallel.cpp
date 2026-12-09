@@ -23,7 +23,6 @@ using namespace lt;
 
 namespace {
 
-// A place where threads wait for each other.
 class Meeting {
 public:
     explicit Meeting(int threads) : missing_(threads) {}
@@ -50,10 +49,8 @@ private:
     bool given_up_ = false;
 };
 
-// Counts the threads that use it.
 class ThreadCounter {
 public:
-    // Whether this thread is here for the first time.
     bool add()
     {
         const std::lock_guard lock(mutex_);
@@ -91,7 +88,6 @@ private:
     mutable ThreadCounter counter_;
 };
 
-// Shows the direction of each ray.
 class DirectionIntegrator final : public Integrator {
 public:
     Color radiance(const Scene&, const Ray& ray, Sampler&) const override
@@ -208,7 +204,6 @@ TEST_CASE("parallel: there are no more threads than asked for")
         });
         CHECK(counter.count() <= threads);
 
-        // One of them is this one.
         CHECK(!counter.add());
     }
 }

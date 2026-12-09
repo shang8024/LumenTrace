@@ -85,7 +85,6 @@ TEST_CASE("shading: diffuse light depends on the angle and not on the distance")
         CHECK_COLOR(probe.color(), 0.2, 0.15, 0.1);
     }
 
-    // The viewer's place makes no difference.
     probe.to_viewer = leaning(80);
     CHECK_COLOR(probe.color(), 0.2, 0.15, 0.1);
 }
@@ -185,7 +184,6 @@ TEST_CASE("shading: a lamp behind the surface adds nothing")
 
 TEST_CASE("shading: the side the viewer sees is the side that is lit")
 {
-    // From below, the normal still points up.
     Probe probe;
     probe.hit.front_face = false;
     probe.to_viewer = {0, -1, 0};
@@ -215,9 +213,7 @@ TEST_CASE("shading: light falls the way the shading normal says")
 
 TEST_CASE("shading: a shading normal that faces away from the viewer is used as it is")
 {
-    // The floor looks as if it leaned by 60 degrees, and the viewer is 100 degrees from
-    // there. The lamp is 20 degrees from it, and the lamp's mirror direction 80 degrees
-    // from the viewer.
+    // The lamp lies above both normals, while the viewer is behind the shading normal.
     Probe probe;
     probe.material = {.ambient = 0.1, .diffuse = 0.5, .specular = 0.25, .shininess = 1};
     probe.hit.shading_normal = leaning(60);
@@ -290,9 +286,7 @@ TEST_CASE("shadow: things beyond the lamp or below the surface do not block it")
 
 TEST_CASE("shadow: a ball's shadow has the radius geometry predicts")
 {
-    // The lamp is H = 5 up and the ball's centre h = 2 up, with radius
-    // r = 0.5. The light that grazes the ball reaches the floor at
-    // H r / sqrt((H - h)^2 - r^2) = 0.845 from the middle.
+    // The tangent ray reaches the floor at H*r / sqrt((H - h)^2 - r^2) from the center.
     const double radius = 5.0 * 0.5 / std::sqrt(3.0 * 3.0 - 0.5 * 0.5);
     Probe probe;
     probe.material = {.ambient = 0.0, .diffuse = 1.0};
@@ -442,9 +436,8 @@ TEST_CASE("area light: its light takes the colours of its picture")
 
 TEST_CASE("area light: a straight edge casts a shadow with a soft border")
 {
-    // The lamp is 100 up and 2 wide. A wall 1 up blocks everything on the left. A
-    // point x from below the wall's edge sees the part of the lamp to the right of
-    // -99 x, so light fades to shadow from x = 1 / 99 to x = -1 / 99.
+    // The wall edge projects across the lamp as x moves from -1/99 to 1/99.
+    // The unoccluded fraction determines the penumbra.
     Probe probe;
     probe.material = {.ambient = 0.0, .diffuse = 1.0};
     probe.scene.add_area_light(lamp_above(100, 1));
@@ -480,7 +473,6 @@ TEST_CASE("area light: a panel shows its colours on its front")
     CHECK(scene.objects()[0].material.is_emissive());
     CHECK_COLOR(scene.objects()[0].material.emission, 0.5, 1.0, 1.5);
 
-    // What a ray along the z axis sees.
     const auto seen = [&](double x, double z, double direction) {
         const std::optional<Hit> hit =
             scene.closest_hit({{x, 0, z}, {0, 0, direction}}, 0.0, 100.0);
@@ -492,7 +484,6 @@ TEST_CASE("area light: a panel shows its colours on its front")
     CHECK_COLOR(seen(0.5, 0, -1), 0.0, 1.0, 1.5);
     CHECK_COLOR(seen(0.5, -4, 1), 0.0, 0.0, 0.0);
 
-    // Other lamps do not show on it.
     scene.point_lights = {{.position = {0, 0, 5}}};
     CHECK_COLOR(seen(-0.5, 0, -1), 0.5, 1.0, 0.0);
 }

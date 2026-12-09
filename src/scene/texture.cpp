@@ -9,23 +9,18 @@
 namespace lt {
 namespace {
 
-// The number of the square that a place from 0 to 1 is in. Both ends belong to a
-// square.
 double square_at(double place, int squares)
 {
     return std::clamp(std::floor(place * squares), 0.0, squares - 1.0);
 }
 
-// Two pixels side by side in a row or column that repeats, and how much of the
-// second to blend in.
 struct TexelPair {
     int first;
     int second;
     double share;
 };
 
-// The neighbours whose centres a place lies between. The place is in pixels from
-// the start of pixel 0, so the centre of pixel 0 is at 0.5.
+// Pixel centers are at half-integer coordinates.
 TexelPair texel_pair_at(double place, int size)
 {
     const double from_center = place - 0.5;

@@ -62,7 +62,6 @@ std::string load_error(const std::string& text)
     return "";
 }
 
-// The whole file with a piece of text, which must be in it once, replaced.
 std::string changed(const std::string& old_text, const std::string& new_text)
 {
     std::string text = whole_file;
@@ -211,7 +210,6 @@ TEST_CASE("scene file: a camera can have a lens")
     CHECK(nearly_equal(focused.generate_ray(0.0, 0.0, 1.0, {1.0, 0.0}).origin, {0.5, 0, 5}, 1e-15));
     CHECK(nearly_equal(direction(focused), normalized({-0.5, 0, -2}), 1e-15));
 
-    // Otherwise what it looks at is sharp.
     const Camera plain = camera_with(R"(, "lens_radius": 0.5)");
     CHECK(nearly_equal(direction(plain), normalized({-0.5, 0, -4}), 1e-15));
     CHECK(!camera_with(R"(, "focus_distance": 2)").has_lens());
@@ -249,7 +247,6 @@ TEST_CASE("scene file: an area light is a light and an object")
     REQUIRE(light.material.texture != nullptr);
     CHECK_COLOR(light.material.texture->sample({0.5, 0.5}), 1, 0, 0);
 
-    // It faces down.
     CHECK(light.shape->intersect({{2.9, -1, 2.9}, {0, 1, 0}}, 0.0, 9.0)->front_face);
 
     const SceneObject& plain = scene.objects()[1];
@@ -267,7 +264,6 @@ TEST_CASE("scene file: a material can give off light")
     CHECK(scene.objects()[1].material.is_emissive());
     CHECK(!scene.objects()[0].material.is_emissive());
 
-    // Its object is a cylinder, which can be a light as any shape here can.
     CHECK(scene.objects()[1].shape->sample_surface(0.5, 0.5).has_value());
 
     const std::string colors = "expected 3 numbers that are not negative";
@@ -593,7 +589,6 @@ TEST_CASE("scene file: text that is not JSON is reported with its line")
     CHECK(load_error("{\n  \"version\": 1,\n  oops\n}").starts_with("parse error at line 3"));
     CHECK(!error_after(R"("fov": 90)", R"("fov": 1e999)").empty());  // Too large for a double.
 
-    // A file that stops early, in many places.
     for (std::size_t length = 0; length < whole_file.size(); length += 9) {
         CHECK(!load_error(whole_file.substr(0, length)).empty());
     }

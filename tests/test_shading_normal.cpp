@@ -53,7 +53,6 @@ Vec3 leaning(double degrees)
     return {std::sin(radians), 0.0, std::cos(radians)};
 }
 
-// Where a ray that comes from a direction meets the plane.
 Hit hit_from(const Shape& plane, Vec3 direction)
 {
     const std::optional<Hit> hit = plane.intersect({9.0 * direction, -direction}, 0.0, 10.0);
@@ -150,9 +149,7 @@ TEST_CASE("shading normal: glass bends light as if it leaned")
 
 TEST_CASE("shading normal: glass turns one that faces away back to the ray")
 {
-    // The ray meets the front of the plane, 100 degrees from the shading normal. The glass
-    // treats it as light that just grazes it. Nearly all of it is reflected, along the
-    // plane, and the rest is bent as far as light can be.
+    // The ray arrives 100 degrees from the shading normal, so glass treats it as grazing.
     const Vec3 from = leaning(-60);
     const Vec3 turned = clamp_to_hemisphere(leaning(40), from);
     const Vec3 bent = refract(-from, turned, 1.0 / 1.5).value();

@@ -14,30 +14,19 @@
 
 namespace lt {
 
-// A bounding volume hierarchy: a tree that finds the few of many items which a ray may
-// hit. Each node has a box around all that is below it. A ray that misses the box misses
-// all of that, and need not be tried on it.
-//
-// The items of a node are split between the two nodes below it as the surface area
-// heuristic says. Of the rays that enter a box, the share that also enters a smaller box
-// inside it is about as large as that one's share of the surface. So a good split leaves
-// few items in large boxes.
+// Bounding volume hierarchy built with the surface area heuristic.
 class Bvh {
 public:
-    // The tree knows an item by its number, the place of its box in this list. The boxes
-    // must be finite. They must be a little larger than the items, because rounding can make
-    // a ray miss the rim of a box.
+    // Boxes must be finite and include a rounding margin. Their indices identify items.
     explicit Bvh(std::span<const Box> boxes);
 
-    // Calls try_item(number) for each item whose box the ray goes through between t_min and
-    // t_max, and for few others. Near items mostly come before far ones. try_item returns
-    // the t_max to go on with: the old one, or where the ray hits the item, as nothing
-    // behind that matters. With -infinity the search ends.
+    // Visit candidate items in the ray interval. The callback returns the new t_max
+    // or -infinity to stop traversal.
     template <typename TryItem>
     void search(const Ray& ray, double t_min, double t_max, TryItem try_item) const;
 
 private:
-    // As large as a cache line of the processor, so it takes one access to memory to read.
+    // Keep each node within one 64-byte cache line.
     struct alignas(64) Node {
         std::array<Vec3, 2> corners;  // The low and the high corner of the box.
 
@@ -48,12 +37,9 @@ private:
     };
     static_assert(sizeof(Node) == 64);
 
-    // No leaf is more nodes away from the root than this.
     static constexpr std::size_t max_depth = 64;
 
-    // Fill in a node for some of the items, from items_[begin] to items_[end - 1], and make
-    // the nodes below it. This changes the order of the items. depth is how many nodes away
-    // from the root it is.
+    // Build a subtree over items_[begin:end) in place.
     void build(std::size_t node, std::span<const Box> boxes, std::size_t begin, std::size_t end,
                std::size_t depth);
 
@@ -70,7 +56,6 @@ void Bvh::search(const Ray& ray, double t_min, double t_max, TryItem try_item) c
 
     const Vec3 inverse{1.0 / ray.direction.x, 1.0 / ray.direction.y, 1.0 / ray.direction.z};
 
-    // Which corner of a box has the side that the ray comes to first, for each axis.
     const std::size_t x_side = inverse.x < 0.0 ? 1 : 0;
     const std::size_t y_side = inverse.y < 0.0 ? 1 : 0;
     const std::size_t z_side = inverse.z < 0.0 ? 1 : 0;

@@ -13,8 +13,7 @@ namespace {
 
 constexpr std::array<std::string_view, 4> names{"ambient", "normals", "whitted", "path"};
 
-// What a ray sees, if color_at(hit) is the colour of a surface. Where the surface has
-// a hole, the ray goes on to what is behind it.
+// Composite partially opaque surfaces front to back.
 template <typename ColorAt>
 Color composite_along_ray(const Scene& scene, const Ray& ray, ColorAt color_at)
 {
@@ -35,13 +34,11 @@ Color composite_along_ray(const Scene& scene, const Ray& ray, ColorAt color_at)
     return total + scene.background * share;
 }
 
-// Light that reaches every surface equally, off a surface of some colour.
 Color ambient_lighting(const Scene& scene, const Material& material, Color surface_color)
 {
     return surface_color * material.ambient * scene.ambient_light;
 }
 
-// A point to shade, on the side of its surface that the viewer sees.
 struct ShadingPoint {
     const Scene& scene;
     const Material& material;
@@ -52,10 +49,8 @@ struct ShadingPoint {
     Vec3 to_viewer;
 };
 
-// The light that a lamp sends to the point and on to the viewer.
 Color shade_point_light(const PointLight& light, const ShadingPoint& surface)
 {
-    // A lamp behind the surface cannot reach the side the viewer sees.
     const Vec3 offset = light.position - surface.point;
     if (!(dot(surface.geometric_normal, offset) > 0.0 &&
           dot(surface.shading_normal, offset) > 0.0)) {
@@ -64,7 +59,7 @@ Color shade_point_light(const PointLight& light, const ShadingPoint& surface)
 
     const Vec3 to_light = normalized(offset);
 
-    // The shadow ray ends at the lamp, and does not go on to an object behind it.
+    // Limit the shadow ray to the segment ending at the lamp.
     const Vec3 start = spawn_ray(surface.point, surface.geometric_normal, to_light).origin;
     const Vec3 path = light.position - start;
     const double visibility =
@@ -76,8 +71,6 @@ Color shade_point_light(const PointLight& light, const ShadingPoint& surface)
     const Color diffuse =
         surface.color * (surface.material.diffuse * dot(surface.shading_normal, to_light));
 
-    // The highlight is brightest where the viewer looks along the mirror image
-    // of the light's path.
     const Vec3 mirrored = reflect(-to_light, surface.shading_normal);
     const double alignment = std::max(0.0, dot(mirrored, surface.to_viewer));
     const double specular =
@@ -86,7 +79,7 @@ Color shade_point_light(const PointLight& light, const ShadingPoint& surface)
     return light.intensity * (diffuse + Color{specular, specular, specular}) * visibility;
 }
 
-// The same for an object that is a lamp. Each sample of its surface is a small lamp.
+// Treat each surface sample as a point light in the Phong model.
 Color shade_area_light(const SceneObject& light, const ShadingPoint& surface, int samples,
                        Sampler& sampler)
 {
@@ -95,14 +88,13 @@ Color shade_area_light(const SceneObject& light, const ShadingPoint& surface, in
 
     Color total;
     sampler.sample_unit_square(grid_side(samples), [&](double u, double v) {
-        // Only the front shines.
         const SurfacePoint sample = *light.shape->sample_surface(u, v);
         const Vec3 outward = surface.point - sample.point;
         if (!(dot(sample.normal, outward) > 0.0)) {
             return;
         }
 
-        // The lamp is in front of the light's own surface, which would block it.
+        // Offset the sample so the emitter does not occlude itself.
         const Vec3 position = spawn_ray(sample.point, sample.normal, outward).origin;
         const Color filter =
             material.texture ? material.texture->sample(sample.uv) : Color{1.0, 1.0, 1.0};
@@ -193,9 +185,7 @@ Color WhittedIntegrator::shade_hit(const Hit& hit, const Scene& scene, const Ray
         return shaded;
     }
 
-    // The normals on the side that the ray comes from. The laws of reflection and
-    // refraction need a normal that faces the ray, so one that faces away is turned back
-    // just far enough.
+    // Keep the shading normal on the incident side for reflection and refraction.
     const Vec3 geometric_normal = hit.facing_geometric_normal();
     const Vec3 shading_normal = clamp_to_hemisphere(hit.facing_shading_normal(), -ray.direction);
 
@@ -204,8 +194,7 @@ Color WhittedIntegrator::shade_hit(const Hit& hit, const Scene& scene, const Ray
         return trace(scene, onward, bounces_left - 1, sampler);
     };
 
-    // The shading normal can send light to the wrong side of the surface. It then goes
-    // along the surface.
+    // Clamp directions that cross the wrong side to the geometric tangent plane.
     Color total = shaded * (1.0 - mirror - glass);
     if (glass > 0.0) {
         const double ratio = hit.front_face ? 1.0 / material.ior : material.ior;

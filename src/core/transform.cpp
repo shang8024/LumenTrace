@@ -33,14 +33,11 @@ double radians(double degrees)
 Transform::Transform(const Matrix& linear, Vec3 translation)
     : linear_(linear), translation_(translation)
 {
-    // The columns of the linear part are the images of the three unit axes.
     const Matrix axes = transposed(linear);
     const Vec3 x_row = cross(axes[1], axes[2]);
     const double determinant = dot(axes[0], x_row);
 
-    // Compare the volume the axes span with the volume of a box that has the
-    // same edge lengths. The ratio does not depend on the overall scale, and
-    // the comparison is false for NaN.
+    // Test for near singularity relative to the product of the axis lengths.
     const double box_volume = length(axes[0]) * length(axes[1]) * length(axes[2]);
     if (!is_finite(translation) || !(std::abs(determinant) > 1e-12 * box_volume)) {
         throw std::invalid_argument("Transform must be finite and invertible");
@@ -118,19 +115,16 @@ Vec3 Transform::normal_to_world(Vec3 normal) const
 
 Vec3 Transform::normal_to_local(Vec3 normal) const
 {
-    // Multiply by the transpose of the linear part.
     return linear_[0] * normal.x + linear_[1] * normal.y + linear_[2] * normal.z;
 }
 
 Ray Transform::ray_to_local(const Ray& ray) const
 {
-    // Translation moves the origin only. A direction has no position.
     return {point_to_local(ray.origin), multiply(inverse_, ray.direction)};
 }
 
 Transform operator*(const Transform& outer, const Transform& inner)
 {
-    // Each row of the product is a row of outer times each column of inner.
     const Matrix& rows = outer.linear_;
     const Matrix columns = transposed(inner.linear_);
     return Transform(

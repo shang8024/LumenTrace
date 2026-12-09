@@ -10,7 +10,6 @@ namespace lt {
 // An invertible affine map from object space to world space.
 class Transform {
 public:
-    // The identity map.
     Transform() = default;
 
     // The axes are the world-space images of the object-space unit axes.
@@ -27,15 +26,13 @@ public:
     Vec3 point_to_world(Vec3 point) const;
     Vec3 point_to_local(Vec3 point) const;
 
-    // The way from one point to another. Translation leaves it as it is.
     Vec3 vector_to_world(Vec3 vector) const;
 
     // By the inverse transpose, so a normal stays perpendicular to its surface under
     // non-uniform scale and shear. The result is not unit length.
     Vec3 normal_to_world(Vec3 normal) const;
 
-    // The other way: the normal in object space of a surface whose normal in world space
-    // is given. Not unit length either.
+    // Map a world-space normal back to object space without normalizing.
     Vec3 normal_to_local(Vec3 normal) const;
 
     // The direction is not renormalized, so t names the same point in both spaces.

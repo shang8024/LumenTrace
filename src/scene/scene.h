@@ -44,9 +44,8 @@ struct Material {
     // texture, from 0 for a hole to 1 for a place that hides all that is behind it.
     std::shared_ptr<const Texture> alpha_map{};
 
-    // Where the surface seems to face at each place, if it is to look rough. Red, green
-    // and blue from 0 to 1 stand for -1 to 1 along Hit::tangent_u, along Hit::tangent_v
-    // and out of the surface. So (0.5, 0.5, 1) is straight out.
+    // Tangent-space normal map: RGB maps to [-1, 1] along u, v and the normal.
+    // (0.5, 0.5, 1) leaves the normal unchanged.
     std::shared_ptr<const Texture> normal_map{};
 
     Color color_at(Vec2 uv) const { return texture ? color * texture->sample(uv) : color; }
@@ -64,10 +63,8 @@ struct Material {
     void apply_normal_map(Hit& hit) const;
 };
 
-// Light from a single point, the same in every direction. In the Phong model
-// (direct_lighting) it is as bright at every distance. The path tracer takes the
-// intensity to be the power for each unit of solid angle, and a surface gets it divided
-// by the square of the distance.
+// Path tracing interprets intensity as power per steradian and uses inverse-square falloff.
+// Phong shading uses constant intensity.
 struct PointLight {
     Vec3 position;
     Color intensity{1.0, 1.0, 1.0};
@@ -79,9 +76,7 @@ struct SceneObject {
     Material material;
 };
 
-// An object that is a lamp: it gives off light, and its shape has Shape::sample_surface. This
-// is what it is like as a point light, which is enough to say roughly how much it lights a
-// place.
+// Approximation of a sampleable emitter used for light selection.
 struct Lamp {
     std::size_t object = 0;  // Its number among Scene::objects().
 
@@ -109,18 +104,15 @@ public:
     // Adding an object invalidates the BVH.
     void add_object(std::unique_ptr<Shape> shape, Material material = {});
 
-    // Add an area light: a Quad with this transform whose front gives off light and whose
-    // back is black. The intensity is that of all of it, so a place that sees half of it
-    // gets half as much. The texture, if there is one, filters the light.
+    // Add a front-emitting quad. intensity is the total output in the Phong model.
     void add_area_light(const Transform& object_to_world, Color intensity = {1.0, 1.0, 1.0},
                         std::shared_ptr<const Texture> texture = {});
 
     // Build the BVH when there are enough objects to benefit from it.
     void build_bvh();
 
-    // The nearest hit on any object with t_min < t < t_max. Of two in the same place, it is
-    // the one on the object that was added first. It has the object's material, and its
-    // shading normal has been turned by the material's normal map.
+    // Nearest hit in (t_min, t_max), with material and normal map applied.
+    // Equal distances are resolved by insertion order.
     std::optional<Hit> closest_hit(const Ray& ray, double t_min, double t_max) const;
 
     // Transmittance over the open interval (t_min, t_max). Stops at zero.

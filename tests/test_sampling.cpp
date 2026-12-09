@@ -61,9 +61,7 @@ int empty_cells(const std::vector<Vec3>& points, int side)
     return static_cast<int>(std::count(count.begin(), count.end(), 0));
 }
 
-// Whether the points lie one in each cell of every grid that has as many cells as there
-// are points, with a power of two of columns and of rows: 16 points in 1 * 16, 2 * 8,
-// 4 * 4, 8 * 2 and 16 * 1 cells.
+// Check all dyadic grids with one cell per sample.
 bool one_in_each_cell(const std::vector<Vec3>& points)
 {
     const std::size_t cells = points.size();
@@ -272,9 +270,7 @@ TEST_CASE("sampler: the samples of two squares are as those of one")
 
 TEST_CASE("sampler: the samples of two squares do not follow each other")
 {
-    // In which of 4 cells of the second square is the sample that goes with the top
-    // left cell of the first? In each a quarter of the time: 100 times of 400, give
-    // or take 9.
+    // Each paired quadrant should occur about 100 times in 400 trials.
     std::vector<int> count(4, 0);
     for (std::uint64_t seed = 0; seed < 400; ++seed) {
         const Vec3 point = sample_pairs(SamplePattern::jittered, 2, seed).second.at(0);
@@ -285,10 +281,7 @@ TEST_CASE("sampler: the samples of two squares do not follow each other")
         CHECK(times < 140);
     }
 
-    // Nor do the others follow the first one. The way from a sample to the one that goes
-    // with it is different each time. In each direction it can be up to one square long,
-    // if it comes back in on the other side when it leaves the square. Of the 1024 ways,
-    // 128 end in each eighth of that, give or take 11.
+    // Check the wrapped displacement between paired samples for a uniform distribution.
     const PointPairs points = sample_pairs(SamplePattern::jittered, 32);
     std::vector<int> right(8, 0);
     std::vector<int> down(8, 0);
@@ -486,9 +479,7 @@ TEST_CASE("sobol: a seed gives its own points in its own order")
         CHECK(!nearly_equal(points[i], other[i], 1e-6));
     }
 
-    // The first point is anywhere, each place as likely: over 4000 seeds its coordinates
-    // have a mean of 1/2, give or take 0.005, and say nothing about each other. And it
-    // is in the left half 2000 times, give or take 32.
+    // Across seeds, check uniform coordinates and near-zero covariance.
     double sum_x = 0.0;
     double sum_y = 0.0;
     double products = 0.0;
@@ -506,9 +497,7 @@ TEST_CASE("sobol: a seed gives its own points in its own order")
     CHECK(left > 1870);
     CHECK(left < 2130);
 
-    // The order: which of the first 16 points is in the lowest sixteenth of the first
-    // coordinate differs from seed to seed. Over 1600 seeds it is each index 100 times,
-    // give or take 10.
+    // Each index should occupy the lowest x stratum about 100 times in 1,600 seeds.
     std::vector<int> lowest(16, 0);
     for (std::uint64_t seed = 0; seed < 1600; ++seed) {
         for (std::uint32_t i = 0; i < 16; ++i) {
@@ -566,9 +555,7 @@ TEST_CASE("sampler: what Sobol samples ask for at the same step is spread evenly
     CHECK(one_in_each_cell(points));
     CHECK(one_in_each_part(last));
 
-    // What one sample gets at one step says nothing about what it gets at another: over
-    // 1024 samples, the product of two such numbers, each less 1/2, has a mean of 0,
-    // give or take 0.0026.
+    // The centered product estimates covariance between two sampling steps.
     Sampler many(SamplePattern::sobol, 6);
     double products = 0.0;
     many.sample_unit_square(32, [&](double, double) {
@@ -581,9 +568,7 @@ TEST_CASE("sampler: what Sobol samples ask for at the same step is spread evenly
 
 TEST_CASE("sampler: Sobol samples of a sample are fresh points each time")
 {
-    // Each of 4 samples of a square samples a square of its own with 16 points, as the
-    // rays through a pixel do with a lamp. Each gets 16 points with one in each cell, and
-    // the 64 points together have one in each cell too.
+    // Verify stratification within each 16-point block and across all 64 nested samples.
     Sampler sampler(SamplePattern::sobol, 7);
     std::vector<Vec3> all;
     std::vector<double> after;
@@ -660,9 +645,7 @@ TEST_CASE("cosine hemisphere: the middle of the square is the top and its edge t
 
 TEST_CASE("cosine hemisphere: directions are as close together as their cosine is large")
 {
-    // A small patch of the square becomes a patch of the hemisphere that is pi / cos
-    // times as large, where cos is the height of the direction. So the directions there
-    // have a density of cos / pi.
+    // The disk-to-hemisphere map has area scale pi / cos(theta), giving density cos(theta) / pi.
     const double step = 1e-6;
     for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {
         for (const double y : {0.09, 0.33, 0.5, 0.82}) {
@@ -704,10 +687,7 @@ TEST_CASE("lobe: the first number is the height and the second goes around")
 
 TEST_CASE("lobe: directions are as close together as a power of their cosine is large")
 {
-    // A small patch of the square becomes a patch of the hemisphere that is
-    // 2 pi / (exponent + 1) / cos^exponent times as large, where cos is the height of the
-    // direction. So the directions there have a density of
-    // (exponent + 1) / (2 pi) * cos^exponent.
+    // The expected solid-angle PDF is (exponent + 1) * cos(theta)^exponent / (2 * pi).
     const double step = 1e-6;
     for (const double exponent : {0.0, 1.0, 8.0, 50.0}) {
         for (const double x : {0.04, 0.2, 0.46, 0.61, 0.97}) {

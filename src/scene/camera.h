@@ -5,7 +5,6 @@
 
 namespace lt {
 
-// Shows things at one distance sharp, and blurs those that are closer or farther.
 struct Lens {
     double radius = 0.0;          // 0 keeps everything sharp, as a pinhole does.
     double focus_distance = 1.0;  // From the camera to the plane that is sharp.
@@ -22,12 +21,10 @@ public:
     // not be parallel. The field of view is the full vertical angle.
     Camera(Vec3 position, Vec3 forward, Vec3 up, double vertical_fov_degrees, Lens lens = {});
 
-    // Whether it makes a difference where a ray goes through the lens.
     bool has_lens() const { return has_lens_; }
 
-    // x and y run from -1 to 1 across the image, +x to the right and +y up.
-    // aspect is the image width divided by its height. The ray starts at a point of
-    // the lens, which is given as if the lens had radius 1.
+    // Image coordinates span [-1, 1], with +x right and +y up. aspect is width / height.
+    // lens_point is measured on the unit disk.
     Ray generate_ray(double x, double y, double aspect = 1.0, Vec2 lens_point = {}) const;
 
 private:

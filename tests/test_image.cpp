@@ -31,9 +31,7 @@ bool is_rejected(Image (*read)(const std::filesystem::path&), std::string_view n
     return false;
 }
 
-// A PNG file of 2 x 2 pixels with an alpha channel, made by another program.
-// The top row is red and a darker green. The bottom row is a blue that is
-// fully transparent and white.
+// External 2 x 2 RGBA fixture. The blue pixel is fully transparent.
 std::string small_png()
 {
     const unsigned char bytes[] = {

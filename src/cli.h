@@ -23,7 +23,6 @@ struct CliOptions {
     RenderOptions render;  // By default it has as many threads as the processor runs.
 };
 
-// The command line does not make sense. The message says why.
 class UsageError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;

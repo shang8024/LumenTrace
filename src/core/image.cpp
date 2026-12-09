@@ -66,8 +66,7 @@ std::size_t count_non_finite(const Image& image)
     return count;
 }
 
-// The numbers are those of the standard, IEC 61966-2-1. A straight piece near
-// black keeps the slope finite there.
+// sRGB transfer function from IEC 61966-2-1.
 
 double linear_to_srgb(double linear)
 {

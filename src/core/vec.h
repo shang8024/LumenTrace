@@ -8,14 +8,11 @@ namespace lt {
 
 inline constexpr double infinity = std::numeric_limits<double>::infinity();
 
-// A point of a plane, such as a place in a texture or on a lens.
 struct Vec2 {
     double x = 0.0;
     double y = 0.0;
 };
 
-// Three numbers: x, y, z for a point or a direction, and r, g, b for a colour. As in GLSL
-// and GLM, r is another name for x, g for y and b for z.
 struct Vec3 {
     constexpr Vec3() : Vec3(0.0, 0.0, 0.0) {}
     constexpr Vec3(double first, double second, double third) : x(first), y(second), z(third) {}
@@ -59,7 +56,6 @@ constexpr Vec3 operator*(double scale, Vec3 v)
     return v * scale;
 }
 
-// Each component on its own, as when a surface filters light.
 constexpr Vec3 operator*(Vec3 a, Vec3 b)
 {
     return {a.x * b.x, a.y * b.y, a.z * b.z};
@@ -98,10 +94,8 @@ inline Vec3 normalized(Vec3 v)
     return v * (1.0 / v_length);
 }
 
-// Turns a vector the way that takes +z to an axis of unit length. So a direction that is
-// given around +z, such as a sample of a hemisphere, comes to lie around a surface normal
-// in the same way. How far the turn goes around the axis itself is not said. Without a
-// branch, as in "Building an Orthonormal Basis, Revisited" by Duff and others (2017).
+// Rotate +z to a unit axis using the basis from Duff et al.,
+// "Building an Orthonormal Basis, Revisited" (2017).
 inline Vec3 rotate_z_to(Vec3 axis, Vec3 v)
 {
     const double sign = std::copysign(1.0, axis.z);

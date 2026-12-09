@@ -6,18 +6,15 @@
 namespace lt {
 namespace {
 
-// To find where to split items along an axis, they are put into so many bins.
 constexpr std::size_t bin_count = 16;
 
-// A leaf has no more items than this.
 constexpr std::size_t max_leaf_items = 8;
 
 // How long it takes to try a ray on an item, if it takes 1 to look at the two nodes below
 // a node. A rough guess, which decides only how large the leaves are.
 constexpr double item_cost = 2.0;
 
-// From this depth on items are split in halves, whatever the surface area heuristic says.
-// So the tree soon ends, even with as many items as there can be.
+// Split evenly at the depth limit to keep the traversal stack bounded.
 constexpr std::size_t max_uneven_depth = 32;
 
 double along(std::size_t axis, Vec3 v)
@@ -25,14 +22,12 @@ double along(std::size_t axis, Vec3 v)
     return axis == 0 ? v.x : axis == 1 ? v.y : v.z;
 }
 
-// The bin for a place between low and high.
 std::size_t bin_of(double place, double low, double high)
 {
     const double bins = bin_count;
     return static_cast<std::size_t>(std::min(bins - 1.0, (place - low) / (high - low) * bins));
 }
 
-// Items, and a box around them.
 struct Group {
     Box box;
     std::size_t items = 0;
@@ -43,11 +38,9 @@ struct Group {
         items += other.items;
     }
 
-    // What the surface area heuristic wants to be small.
     double cost() const { return box.surface_area() * static_cast<double>(items); }
 };
 
-// A way to split items in two: those in the first few bins along an axis, and the rest.
 struct Split {
     std::size_t axis;
     std::size_t bins;
@@ -73,7 +66,6 @@ std::optional<Split> find_split(std::span<const Box> boxes, std::span<const std:
             bins[bin_of(along(axis, box.center()), low, high)].add({box, 1});
         }
 
-        // The cost of all the items from each bin on.
         std::array<double, bin_count> cost_from{};
         Group rest;
         for (std::size_t i = bin_count - 1; i > 0; --i) {

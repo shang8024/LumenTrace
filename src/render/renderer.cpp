@@ -7,7 +7,6 @@
 namespace lt {
 namespace {
 
-// The threads render the image in square tiles with this many pixels on a side.
 constexpr int tile_side = 16;
 constexpr int tile_pixels = tile_side * tile_side;
 
@@ -28,14 +27,12 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderOptio
         throw std::invalid_argument("The number of threads must be at least 1");
     }
 
-    // The image plane spans [-1, 1] on both axes whatever the resolution.
     const double aspect = static_cast<double>(options.width) / options.height;
     const double pixel_width = 2.0 / options.width;
     const double pixel_height = 2.0 / options.height;
 
     const auto render_pixel = [&](int x, int y) {
-        // Each pixel has its own random numbers, so it does not matter which is
-        // rendered first.
+        // Seed each pixel independently of thread scheduling.
         const std::int64_t pixel = std::int64_t{y} * options.width + x;
         const std::uint64_t seed =
             mix_bits(mix_bits(options.seed + 1) + static_cast<std::uint64_t>(pixel));
@@ -63,7 +60,6 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderOptio
         image.at(x, y) = total * (1.0 / options.samples_per_pixel);
     };
 
-    // Start at the top left.
     const int columns = (options.width + tile_side - 1) / tile_side;
     const int rows = (options.height + tile_side - 1) / tile_side;
     const auto render_pixels = [&](int begin, int end) {
@@ -75,7 +71,6 @@ Image render(const Scene& scene, const Integrator& integrator, const RenderOptio
             const int x = left + pixel % tile_side;
             const int y = top + pixel / tile_side;
 
-            // The tiles at the right and the bottom can be larger than what is left.
             if (x < options.width && y < options.height) {
                 render_pixel(x, y);
             }

@@ -24,7 +24,6 @@ namespace {
 // Bounce limit used for the reference images.
 constexpr int max_depth = 10;
 
-// How a scene is rendered and compared.
 struct Method {
     std::string_view integrator;
     int samples_per_pixel;
@@ -33,12 +32,10 @@ struct Method {
 };
 constexpr Method whitted{"whitted", 64, SamplePattern::jittered, 1};
 
-// A path-traced picture has noise that would hide what matters. The mean of 16 pixels has
-// little of it.
+// Average path-traced pixels in 4 x 4 blocks to reduce sampling noise.
 constexpr Method path_traced{"path", 256, SamplePattern::sobol, 4};
 
-// A pixel differs by as much as its channel that differs most, on the sRGB curve from 0
-// to 1. Two pictures are alike if the mean of that is small and few pixels are far off.
+// Measure the largest sRGB channel error at each pixel.
 constexpr double far_off = 0.05;
 
 struct Difference {
@@ -46,10 +43,8 @@ struct Difference {
     double far_off_share = 0.0;  // Of all the pixels.
 };
 
-// What a scene's picture may differ by: about twice what it does today, and no less than
-// 0.0005 and 0.1%. That leaves room for the noise of both renderers, which is most of the
-// difference, and for the two places where the programs go different ways, in maps and in
-// glass. docs/testing.md says what they are.
+// Per-scene limits allow for noise and documented differences from Blender.
+// See docs/testing.md for baseline measurements.
 struct Limit {
     std::string_view scene;
     Method method;
@@ -71,7 +66,6 @@ constexpr Limit limits[] = {
     {"textures", whitted, {0.0035, 0.001}},
 };
 
-// The picture with each block of side x side pixels as one pixel, their mean.
 Image in_blocks(const Image& picture, int side)
 {
     Image blocks(picture.width() / side, picture.height() / side);
@@ -87,7 +81,7 @@ Image in_blocks(const Image& picture, int side)
     return blocks;
 }
 
-// Both hold the bytes of their files as they are, from 0 to 1.
+// Compare encoded sRGB values in [0, 1].
 Difference compare(const Image& ours, const Image& reference)
 {
     double total = 0.0;

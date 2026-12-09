@@ -115,9 +115,7 @@ std::optional<Hit> Shape::intersect(const Ray& ray, double t_min, double t_max) 
 
 Box Shape::bounds() const
 {
-    // A point of the shape is as far along an axis of the world as the object's origin,
-    // plus the dot product of its place in object space and a vector that stands for the
-    // axis there.
+    // Project each world axis into object space before evaluating the shape's support.
     const Vec3 origin = object_to_world_.point_to_world({0.0, 0.0, 0.0});
     const Vec3 x_axis = object_to_world_.normal_to_local({1.0, 0.0, 0.0});
     const Vec3 y_axis = object_to_world_.normal_to_local({0.0, 1.0, 0.0});
@@ -162,9 +160,7 @@ double Shape::local_area() const
 
 double Shape::density_where(Vec3 local_normal) const
 {
-    // In object space the samples are spread evenly. A small square on the surface is a
-    // parallelogram in world space, and the samples on it are as much farther apart as
-    // it is larger.
+    // Divide the object-space PDF by the local surface-area scale factor.
     const Vec3 normal = normalized(local_normal);
     const Vec3 across = object_to_world_.vector_to_world(rotate_z_to(normal, {1.0, 0.0, 0.0}));
     const Vec3 along = object_to_world_.vector_to_world(rotate_z_to(normal, {0.0, 1.0, 0.0}));
@@ -205,7 +201,6 @@ Shape::LocalSurface Sphere::local_surface_at(Vec3 point, int) const
     const double out_x = from_axis > 0.0 ? point.x / from_axis : 0.0;
     const double out_z = from_axis > 0.0 ? point.z / from_axis : 1.0;
 
-    // On a unit sphere the outward normal is the point itself.
     return {
         .geometric_normal = point,
         .uv = {cylindrical_u(point.x, point.z),
@@ -239,7 +234,6 @@ double Sphere::local_area() const
 std::optional<Crossing> Quad::find_local_crossing(const Ray& ray, double t_min,
                                                   double t_max) const
 {
-    // A ray parallel to the plane never crosses it.
     if (ray.direction.z == 0.0) {
         return std::nullopt;
     }
@@ -249,7 +243,6 @@ std::optional<Crossing> Quad::find_local_crossing(const Ray& ray, double t_min,
         return std::nullopt;
     }
 
-    // The edges belong to the square.
     const Vec3 point = ray.at(t);
     if (std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0) {
         return std::nullopt;
@@ -270,7 +263,6 @@ Shape::LocalSurface Quad::local_surface_at(Vec3 point, int) const
 
 double Quad::local_reach(Vec3 direction) const
 {
-    // To one of the corners.
     return std::abs(direction.x) + std::abs(direction.y);
 }
 
@@ -289,9 +281,7 @@ double Quad::local_area() const
 std::optional<Crossing> Cylinder::find_local_crossing(const Ray& ray, double t_min,
                                                       double t_max) const
 {
-    // The ray is inside the cylinder while it is both inside the wall and
-    // between the caps. Wall and caps share this one test, so no ray can slip
-    // through the rim where they meet.
+    // Intersect the wall and cap intervals together to handle rim hits consistently.
     const std::optional<Interval> wall = wall_interval(ray);
     const std::optional<Interval> caps = cap_interval(ray);
     if (!wall || !caps) {
@@ -339,7 +329,6 @@ Shape::LocalSurface Cylinder::local_surface_at(Vec3 point, int part) const
 
 double Cylinder::local_reach(Vec3 direction) const
 {
-    // To the rim of a cap.
     return std::abs(direction.y) +
            std::sqrt(direction.x * direction.x + direction.z * direction.z);
 }
