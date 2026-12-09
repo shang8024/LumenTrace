@@ -1,6 +1,4 @@
-// The render test: this program's picture of each scene file must look like the one that
-// Blender made of it, tests/reference/NAME.png. tools/blender_reference.py makes those
-// pictures, and says how Blender is set up to light a scene the way this program does.
+// Compare renders with the Blender Cycles images in tests/reference/.
 
 #include "support.h"
 
@@ -23,7 +21,7 @@ using namespace lt;
 
 namespace {
 
-// As in tools/blender_reference.py.
+// Bounce limit used for the reference images.
 constexpr int max_depth = 10;
 
 // How a scene is rendered and compared.

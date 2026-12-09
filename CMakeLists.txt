@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.24)
 project(LumenTrace VERSION 0.1.0 LANGUAGES C CXX)
 
 option(LUMENTRACE_BUILD_TESTS "Build the LumenTrace tests" ON)
-option(LUMENTRACE_BUILD_BENCHMARKS "Build the program that measures the speed of LumenTrace" OFF)
 option(LUMENTRACE_LTO "Use link-time optimisation in release builds" ON)
 option(LUMENTRACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
@@ -140,12 +139,6 @@ elseif(WIN32)
 endif()
 target_link_libraries(lumentrace PRIVATE lumentrace_core)
 lumentrace_set_defaults(lumentrace)
-
-if(LUMENTRACE_BUILD_BENCHMARKS)
-    add_executable(lumentrace_benchmark_bvh tools/benchmark_bvh.cpp)
-    target_link_libraries(lumentrace_benchmark_bvh PRIVATE lumentrace_core)
-    lumentrace_set_defaults(lumentrace_benchmark_bvh)
-endif()
 
 if(LUMENTRACE_BUILD_TESTS)
     enable_testing()

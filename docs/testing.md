@@ -26,16 +26,9 @@ with 4096 paths for each pixel:
 The other scenes are rendered with `whitted`, whose light is simpler than that
 of Cycles. It does not fade with distance, a highlight follows the Phong
 formula, and ambient light stands in for the light that surfaces send to each
-other. So `tools/blender_reference.py` builds each of these out of Cycles'
-shader nodes, and its first lines say how.
+other. The reference scenes use Cycles shader nodes to match those settings.
 
 ![Three scenes as LumenTrace renders them and as Blender does, and the difference between the two](images/blender-comparison.png)
-
-This makes Blender's pictures again, in a few minutes:
-
-```sh
-blender -b --factory-startup -P tools/blender_reference.py
-```
 
 A pixel differs by as much as its channel that differs most, with channels
 from 0 to 1 as the PNG files hold them. The test measures the mean of that

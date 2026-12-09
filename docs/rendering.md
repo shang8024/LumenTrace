@@ -168,9 +168,8 @@ the surface area heuristic: the larger the surface of a box, the more rays enter
 it, so a large box should have few objects in it. The tree cuts the time for
 `christmas`, which has 121 objects, to a third.
 
-The more objects there are, the more it helps. `lumentrace_benchmark_bvh`, which
-`-DLUMENTRACE_BUILD_BENCHMARKS=ON` adds to the build, measures how long a picture
-of 64 by 64 pixels takes on one thread. It shows balls all over a cube:
+A single-threaded benchmark rendered a 64 × 64 image of spheres distributed
+throughout a cube.
 
 | Balls | Without the tree | With the tree | Speed-up |
 | ---: | ---: | ---: | ---: |

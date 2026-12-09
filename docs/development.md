@@ -37,7 +37,6 @@ cmake --build build/web
 | `src/cli.*`, `src/main.cpp` | The command line |
 | `scenes` | Scene files, and images made for them |
 | `tests` | Unit tests, a small test harness, and the render test with Blender's pictures in `tests/reference` |
-| `tools` | The scripts that make `scenes/christmas.json`, the maps for `scenes/maps.json` and Blender's pictures, and a program that measures the speed-up of the tree |
 | `docs` | These pages and their pictures |
 
 Everything except `main` is in the library `lumentrace_core`, so the
