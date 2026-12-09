@@ -164,7 +164,12 @@ public:
         std::vector<int> cells(static_cast<std::size_t>(side * side));
         std::iota(cells.begin(), cells.end(), 0);
         if (pattern_ == SamplePattern::jittered) {
-            shuffle(cells);
+            // Put them in a random order, each order equally likely: choose each from those
+            // that are left.
+            for (auto next = cells.begin(); next != cells.end(); ++next) {
+                const double left = static_cast<double>(cells.end() - next);
+                std::iter_swap(next, next + static_cast<std::ptrdiff_t>(rng_.uniform() * left));
+            }
         }
 
         auto cell = cells.begin();
@@ -186,9 +191,6 @@ private:
         const bool centered = pattern_ == SamplePattern::grid || side == 1;
         return (cell + (centered ? 0.5 : rng_.uniform())) / side;
     }
-
-    // Put numbers in a random order, each order equally likely.
-    void shuffle(std::vector<int>& numbers);
 
     // Under SamplePattern::sobol each sample has an index, and whatever it asks for comes
     // from a sequence of its own: the first thing from one sequence, the next from

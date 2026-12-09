@@ -14,7 +14,6 @@
 #include <limits>
 #include <memory>
 #include <ostream>
-#include <sstream>
 #include <system_error>
 #include <thread>
 
@@ -80,12 +79,6 @@ int parse_samples(std::string_view option, std::string_view text)
         throw UsageError(std::string{option} + " must be a square number, such as 4, 16 or 64");
     }
     return samples;
-}
-
-// How many threads the processor runs at once.
-int hardware_threads()
-{
-    return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, max_threads);
 }
 
 // An option that takes a value, and what it does with it.
@@ -155,13 +148,6 @@ constexpr Option option_table[] = {
      }},
 };
 
-std::string format_seconds(std::chrono::duration<double> time)
-{
-    std::ostringstream text;
-    text << std::fixed << std::setprecision(2) << time.count() << " s";
-    return text.str();
-}
-
 }  // namespace
 
 std::string usage()
@@ -197,7 +183,8 @@ std::string usage()
 CliOptions parse_options(std::span<const std::string_view> arguments)
 {
     CliOptions options;
-    options.render.threads = hardware_threads();
+    options.render.threads =
+        std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, max_threads);
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string_view name = arguments[i];
         if (name == "--help" || name == "-h") {
@@ -266,9 +253,10 @@ int run_cli(std::span<const std::string_view> arguments, std::ostream& out, std:
 
         const auto start = std::chrono::steady_clock::now();
         const Image image = render(scene, *integrator, options.render);
+        const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
         const int threads = options.render.threads;
-        err << "Rendered in " << format_seconds(std::chrono::steady_clock::now() - start)
-            << " on " << threads << (threads == 1 ? " thread" : " threads") << '\n';
+        err << "Rendered in " << std::fixed << std::setprecision(2) << seconds.count() << " s on "
+            << threads << (threads == 1 ? " thread" : " threads") << '\n';
         if (const std::size_t bad_pixels = count_non_finite(image); bad_pixels != 0) {
             err << "lumentrace: warning: " << bad_pixels
                 << " pixels have no finite value and are written as black\n";

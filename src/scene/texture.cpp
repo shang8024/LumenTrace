@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <stdexcept>
 #include <utility>
 
@@ -39,11 +40,6 @@ Color blend(Color first, Color second, double share)
     return first * (1.0 - share) + second * share;
 }
 
-bool is_repeat(double repeat)
-{
-    return repeat > 0.0 && repeat <= ImageTexture::max_repeat;
-}
-
 }  // namespace
 
 CheckerTexture::CheckerTexture(Color first, Color second, int columns, int rows)
@@ -63,8 +59,11 @@ Color CheckerTexture::sample(Vec2 uv) const
 ImageTexture::ImageTexture(Image image, double repeat_across, double repeat_up)
     : image_(std::move(image)), repeat_across_(repeat_across), repeat_up_(repeat_up)
 {
-    if (!is_repeat(repeat_across) || !is_repeat(repeat_up)) {
-        throw std::invalid_argument("A texture must repeat more than 0 and at most 10000 times");
+    for (const double repeat : {repeat_across, repeat_up}) {
+        if (!(repeat > 0.0 && repeat <= max_repeat)) {
+            throw std::invalid_argument(
+                "A texture must repeat more than 0 and at most 10000 times");
+        }
     }
 }
 

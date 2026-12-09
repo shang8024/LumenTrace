@@ -245,13 +245,4 @@ Vec2 Sampler::next_sobol_point()
     return scrambled_sobol_point(sobol_index_, sobol_seed_ + sobol_sequence_++);
 }
 
-void Sampler::shuffle(std::vector<int>& numbers)
-{
-    // Choose each from those that are left.
-    for (auto next = numbers.begin(); next != numbers.end(); ++next) {
-        const double left = static_cast<double>(numbers.end() - next);
-        std::iter_swap(next, next + static_cast<std::ptrdiff_t>(rng_.uniform() * left));
-    }
-}
-
 }  // namespace lt

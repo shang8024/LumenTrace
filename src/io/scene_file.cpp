@@ -350,22 +350,17 @@ Transform read_transform_step(const JsonNode& node)
     return Transform::from_axes(axis[0].vector(), axis[1].vector(), axis[2].vector());
 }
 
-// The steps apply in the order they are written.
-Transform read_transform(const JsonNode& node)
-{
-    Transform total;
-    for (const JsonNode& step : node.elements()) {
-        total = make_from(step, [&] { return read_transform_step(step) * total; });
-    }
-    return total;
-}
-
-// The transform of a light or an object, which can be left out.
+// The transform of a light or an object, which can be left out. The steps apply in the
+// order they are written.
 Transform read_optional_transform(const JsonNode& node)
 {
-    Transform object_to_world;
-    read_optional(node, "transform", object_to_world, read_transform);
-    return object_to_world;
+    Transform total;
+    if (const std::optional<JsonNode> steps = node.find("transform")) {
+        for (const JsonNode& step : steps->elements()) {
+            total = make_from(step, [&] { return read_transform_step(step) * total; });
+        }
+    }
+    return total;
 }
 
 void add_light(Scene& scene, const JsonNode& node, const Textures& textures)
@@ -451,14 +446,6 @@ Scene read_scene(const JsonNode& root, const std::filesystem::path& folder)
     return scene;
 }
 
-// What a JSON error says, without the code in square brackets it starts with.
-std::string plain_message(const Json::exception& error)
-{
-    const std::string message = error.what();
-    const std::size_t code_end = message.find("] ");
-    return code_end == std::string::npos ? message : message.substr(code_end + 2);
-}
-
 }  // namespace
 
 Scene load_scene(const std::filesystem::path& path)
@@ -468,7 +455,12 @@ Scene load_scene(const std::filesystem::path& path)
         const Json json = Json::parse(text);
         return read_scene(JsonNode{json, ""}, path.parent_path());
     } catch (const Json::exception& error) {
-        throw std::runtime_error(path.string() + ": " + plain_message(error));
+        // Leave out the code in square brackets that the message starts with.
+        std::string message = error.what();
+        if (const std::size_t code_end = message.find("] "); code_end != std::string::npos) {
+            message.erase(0, code_end + 2);
+        }
+        throw std::runtime_error(path.string() + ": " + message);
     } catch (const std::runtime_error& error) {
         throw std::runtime_error(path.string() + ": " + error.what());
     }

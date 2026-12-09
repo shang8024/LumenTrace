@@ -23,16 +23,6 @@ Matrix transposed(const Matrix& matrix)
     };
 }
 
-Matrix multiply(const Matrix& a, const Matrix& b)
-{
-    const Matrix columns = transposed(b);
-    return {
-        Vec3{dot(a[0], columns[0]), dot(a[0], columns[1]), dot(a[0], columns[2])},
-        Vec3{dot(a[1], columns[0]), dot(a[1], columns[1]), dot(a[1], columns[2])},
-        Vec3{dot(a[2], columns[0]), dot(a[2], columns[1]), dot(a[2], columns[2])},
-    };
-}
-
 double radians(double degrees)
 {
     return degrees * std::numbers::pi / 180.0;
@@ -140,8 +130,12 @@ Ray Transform::ray_to_local(const Ray& ray) const
 
 Transform operator*(const Transform& outer, const Transform& inner)
 {
-    return Transform(multiply(outer.linear_, inner.linear_),
-                     multiply(outer.linear_, inner.translation_) + outer.translation_);
+    // Each row of the product is a row of outer times each column of inner.
+    const Matrix& rows = outer.linear_;
+    const Matrix columns = transposed(inner.linear_);
+    return Transform(
+        {multiply(columns, rows[0]), multiply(columns, rows[1]), multiply(columns, rows[2])},
+        multiply(rows, inner.translation_) + outer.translation_);
 }
 
 }  // namespace lt

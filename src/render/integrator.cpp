@@ -13,14 +13,6 @@ namespace {
 
 constexpr std::array<std::string_view, 4> names{"ambient", "normals", "whitted", "path"};
 
-int checked_light_samples(int samples)
-{
-    if (grid_side(samples) == 0) {
-        throw std::invalid_argument("The number of samples of a light must be a square");
-    }
-    return samples;
-}
-
 // What a ray sees, if color_at(hit) is the colour of a surface. Where the surface has
 // a hole, the ray goes on to what is behind it.
 template <typename ColorAt>
@@ -163,8 +155,11 @@ Color NormalIntegrator::radiance(const Scene& scene, const Ray& ray, Sampler&) c
 }
 
 WhittedIntegrator::WhittedIntegrator(int max_depth, int light_samples)
-    : max_depth_(max_depth), light_samples_(checked_light_samples(light_samples))
+    : max_depth_(max_depth), light_samples_(light_samples)
 {
+    if (grid_side(light_samples) == 0) {
+        throw std::invalid_argument("The number of samples of a light must be a square");
+    }
     if (max_depth < 0) {
         throw std::invalid_argument("The mirror depth must not be negative");
     }

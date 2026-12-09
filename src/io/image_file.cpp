@@ -30,17 +30,6 @@ struct Png : png_image {
     }
 };
 
-// The value that each byte stands for.
-std::array<double, 256> make_values(ColorEncoding encoding)
-{
-    std::array<double, 256> values{};
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        const double share = static_cast<double>(i) / 255.0;
-        values[i] = encoding == ColorEncoding::srgb ? srgb_to_linear(share) : share;
-    }
-    return values;
-}
-
 }  // namespace
 
 void write_png(const std::filesystem::path& path, const Image& image)
@@ -83,7 +72,13 @@ Image read_png(const std::filesystem::path& path, ColorEncoding encoding)
         png.fail(path);
     }
 
-    const std::array<double, 256> values = make_values(encoding);
+    // The value that each byte stands for.
+    std::array<double, 256> values{};
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const double share = static_cast<double>(i) / 255.0;
+        values[i] = encoding == ColorEncoding::srgb ? srgb_to_linear(share) : share;
+    }
+
     Image image(static_cast<int>(png.width), static_cast<int>(png.height));
     std::size_t offset = 0;
     for (int y = 0; y < image.height(); ++y) {

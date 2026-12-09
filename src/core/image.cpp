@@ -7,29 +7,14 @@
 #include <stdexcept>
 
 namespace lt {
-namespace {
 
-unsigned char to_byte(double value)
-{
-    if (!std::isfinite(value)) {
-        return 0;
-    }
-    return static_cast<unsigned char>(std::lround(255.0 * std::clamp(value, 0.0, 1.0)));
-}
-
-std::size_t pixel_count(int width, int height)
+Image::Image(int width, int height)
+    : width_(width), height_(height)
 {
     if (width < 1 || height < 1) {
         throw std::invalid_argument("Image width and height must be at least 1");
     }
-    return static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-}
-
-}  // namespace
-
-Image::Image(int width, int height)
-    : width_(width), height_(height), pixels_(pixel_count(width, height))
-{
+    pixels_.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
 }
 
 std::size_t Image::index(int x, int y) const
@@ -59,7 +44,9 @@ std::vector<unsigned char> to_srgb8(const Image& image)
         for (int x = 0; x < image.width(); ++x) {
             const Color& color = image.at(x, y);
             for (const double channel : {color.r, color.g, color.b}) {
-                bytes.push_back(to_byte(linear_to_srgb(channel)));
+                const double encoded = linear_to_srgb(channel);
+                const double value = std::isfinite(encoded) ? std::clamp(encoded, 0.0, 1.0) : 0.0;
+                bytes.push_back(static_cast<unsigned char>(std::lround(255.0 * value)));
             }
         }
     }
