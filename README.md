@@ -1,8 +1,9 @@
 # LumenTrace
 
 <p align="center">
-  <img src="docs/images/christmas.png" width="59%" alt="A snow globe with a snowman and a house in it, among lanterns with holes like snowflakes">
-  <img src="docs/images/cornell.png" width="39.3%" alt="The Cornell box, a room with a red wall, a green wall and two white blocks">
+  <img src="docs/images/christmas.png" width="36.8%" alt="A snow globe with a snowman and a house in it, among lanterns with holes like snowflakes">
+  <img src="docs/images/halloween.png" width="36.8%" alt="A cracked crystal ball with a graveyard, a spider and a full moon in it, among carved pumpkins and candles">
+  <img src="docs/images/cornell.png" width="24.5%" alt="The Cornell box, a room with a red wall, a green wall and two white blocks">
 </p>
 
 A CPU ray tracer and path tracer in C++20.

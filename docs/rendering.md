@@ -125,10 +125,11 @@ them, and far too strong for `whitted`. The others are for the
 
 ## Pictures
 
-These commands make the pictures in the README. The first three take minutes.
+These commands make the pictures in the README. The first four take minutes.
 
 ```sh
 lumentrace --scene scenes/christmas.json --integrator path --width 1200 --height 800 --pixel-samples 1024 --sampler sobol --max-depth 10 --output christmas.png
+lumentrace --scene scenes/halloween.json --integrator path --width 1200 --height 800 --pixel-samples 1024 --sampler sobol --max-depth 10 --output halloween.png
 lumentrace --scene scenes/cornell.json --integrator path --size 800 --pixel-samples 1024 --sampler sobol --max-depth 10 --output cornell.png
 lumentrace --scene scenes/highlights.json --integrator path --width 1200 --height 800 --pixel-samples 256 --sampler sobol --max-depth 10 --output highlights.png
 lumentrace --scene scenes/glass.json --width 720 --height 480 --pixel-samples 16 --max-depth 8 --output glass.png
