@@ -16,10 +16,10 @@
 Cycles, and its pictures are in `tests/reference`. The test renders each scene
 with this program, at the same size, and compares the two pictures.
 
-Cycles is a path tracer too. So `christmas`, `cornell` and `highlights` are
-rendered with `path`, and Blender gets the same surfaces and the same lamps, with
-nothing added to make the pictures match. This is what both make of `cornell`
-with 4096 paths for each pixel:
+Cycles is a path tracer too. So `christmas`, `cornell`, `halloween` and
+`highlights` are rendered with `path`, and Blender gets the same surfaces and the
+same lamps, with nothing added to make the pictures match. This is what both make
+of `cornell` with 4096 paths for each pixel:
 
 ![The Cornell box as LumenTrace renders it and as Blender does, and the difference between the two](images/cornell-comparison.png)
 
@@ -41,6 +41,7 @@ one pixel of their mean colour.
 | --- | ---: | ---: |
 | `christmas` | 0.0040 | none |
 | `cornell` | 0.0026 | none |
+| `halloween` | 0.0047 | 0.29% |
 | `highlights` | 0.0020 | none |
 | `sphere` | 0.0001 | 0.04% |
 | `shapes` | 0.0001 | 0.03% |
@@ -68,7 +69,8 @@ difference is 0.0023. In two places the programs go different ways:
 
 - Blender dims light that grazes a surface with a normal map, which softens
   the edge where such a surface turns away from the light. This program does
-  not, so the paving in `maps` is a little brighter here.
+  not, so the paving in `maps` and the rims of the pumpkins in `halloween` are
+  a little brighter here.
 - In `glass.json` the bottom of the amber cylinder lies exactly on the floor,
   so rounding decides which of the two a ray meets first. The two programs
   differ in a small patch at the cylinder's base.
